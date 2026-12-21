@@ -127,19 +127,23 @@ def ensure_node(api, journal, path, parent, kind, expected, owner, stop, emit):
     return node
 
 
-def state_of(photo, source, destination, month, timezone_name):
+def state_of(api, photo, source, destination, month, timezone_name):
     key = photo["key"]
     expected_video = photo.get("is_video")
     if key in source and key not in destination:
         item = source[key]
+        modified = photo.get("modified")
         if (item["Uri"] != photo["uri"] or item.get("DateTimeOriginal") != photo["taken"]
                 or (expected_video is not None and item.get("IsVideo") is not expected_video)
-                or classify(item, timezone_name)[0] != month):
+                or (modified is not None and (item.get("FileName") != photo["filename"]
+                                              or api.image_modified(item) != modified))
+                or classify(item, timezone_name, modified=modified)[0] != month):
             raise AppError(f"Snímek {key} už neodpovídá plánu.")
         return "pending"
     if key not in source and key in destination:
         item = destination[key]
         if (item.get("Origin") != "Album" or item.get("DateTimeOriginal") != photo["taken"]
+                or (photo.get("modified") is not None and item.get("FileName") != photo["filename"])
                 or (expected_video is not None and item.get("IsVideo") is not expected_video)):
             raise AppError(f"Cílová položka {key} neodpovídá původnímu snímku v plánu.")
         return "done"
@@ -179,7 +183,7 @@ def verify_batch(api, source_uri, target_uri, batch, month, timezone_name, *, po
         errors = []
         for photo in batch:
             try:
-                states[photo["key"]] = state_of(photo, source, destination, month, timezone_name)
+                states[photo["key"]] = state_of(api, photo, source, destination, month, timezone_name)
             except AppError as error:
                 errors.append(error)
         if not errors and all(state == "done" for state in states.values()):
@@ -219,7 +223,7 @@ def execute(api, plan, journal, size, stop, stats, emit, confirm, progress):
     for month, group in sorted(plan["months"].items()):
         destination = destinations[month]
         todo[month] = [photo for photo in group["photos"]
-                       if state_of(photo, source, destination, month, timezone_name) == "pending"]
+                       if state_of(api, photo, source, destination, month, timezone_name) == "pending"]
         stats["previous"] += len(group["photos"]) - len(todo[month])
 
     pending = journal.data["batch"]
@@ -228,7 +232,7 @@ def execute(api, plan, journal, size, stop, stats, emit, confirm, progress):
         if pending["target"] != targets[pending["month"]] or not pending["keys"]:
             raise AppError("Rozpracovaná dávka neodpovídá cíli v plánu.")
         if pending.get("async") and any(
-            state_of(by_key[key], source, destinations[pending["month"]], pending["month"], timezone_name) != "done"
+            state_of(api, by_key[key], source, destinations[pending["month"]], pending["month"], timezone_name) != "done"
             for key in pending["keys"]
         ):
             raise AppError("SmugMug přijal předchozí dávku asynchronně. Zatím není celá ověřena, spusťte apply později.")

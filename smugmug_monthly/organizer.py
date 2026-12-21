@@ -11,6 +11,9 @@ ZONE = "Europe/Prague"
 MONTH = r"[0-9]{4}-(?:0[1-9]|1[0-2])"
 STAMP = (r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}"
          r"(?:\.[0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?")
+ANDROID_FILENAME = (r"(?:IMG|VID)_([0-9]{8})_([0-9]{6})(?:[0-9]{3})?"
+                    r"(?:_[^/\\]+)?\.[A-Za-z0-9]+")
+MISSING_TAKEN = "chybí datum pořízení"
 
 
 def matches(value, pattern):
@@ -31,7 +34,7 @@ def image_uri(uri, album, key):
 
 def photo_month(value, timezone_name=ZONE):
     if not value:
-        return None, "chybí datum pořízení", None
+        return None, MISSING_TAKEN, None
     if not matches(value, STAMP):
         return None, "neplatný formát data a času pořízení", None
     zone = ZoneInfo(timezone_name)
@@ -51,12 +54,39 @@ def photo_month(value, timezone_name=ZONE):
     return f"{local.year:04d}-{local.month:02d}", None, assignment
 
 
-def classify(image, timezone_name=ZONE):
+def filename_datetime(value):
+    match = re.fullmatch(ANDROID_FILENAME, value, re.IGNORECASE) if isinstance(value, str) else None
+    if match is None:
+        return None
+    try:
+        return datetime.fromisoformat(f"{match[1]}T{match[2]}")
+    except ValueError:
+        return None
+
+
+def assign_date(taken, filename, modified, timezone_name):
+    if taken or not modified:
+        return photo_month(taken, timezone_name)
+    if not isinstance(modified, str):
+        return None, "neplatné datum úpravy", None
+    normalized = re.sub(r"^([0-9]{4}):([0-9]{2}):([0-9]{2})(?=[T ])", r"\1-\2-\3", modified.strip())
+    month, reason, assignment = photo_month(normalized, timezone_name)
+    if reason:
+        return None, "neplatné datum úpravy", None
+    filename_time = filename_datetime(filename)
+    modified_time = datetime.fromisoformat(normalized).replace(tzinfo=None, microsecond=0)
+    if filename_time != modified_time:
+        return None, "datum úpravy nesouhlasí s časem v názvu souboru", None
+    assignment.update(source="modified_and_filename", filename_time=filename_time.isoformat())
+    return month, None, assignment
+
+
+def classify(image, timezone_name=ZONE, *, modified=None):
     if not isinstance(image.get("IsVideo"), bool) or image.get("Processing") is not False:
         return None, "nejasný typ média nebo probíhá zpracování", None
     if image.get("Origin") != "Album" or image.get("Movable") is not True:
         return None, "virtuální kopie nebo položka bez povolení k přesunu", None
-    return photo_month(image.get("DateTimeOriginal"), timezone_name)
+    return assign_date(image.get("DateTimeOriginal"), image.get("FileName"), modified, timezone_name)
 
 
 def protected(value):
@@ -227,6 +257,11 @@ def make_plan(api, source_arg, target_arg, *, timezone_name=ZONE, emit=None):
         image = images[key]
         month, reason, assignment = classify(image, timezone_name)
         metadata = photo_metadata(image, gallery_url)
+        if reason == MISSING_TAKEN and filename_datetime(metadata["filename"]) is not None:
+            if emit is not None:
+                emit(f"Ověřuji datum úpravy v metadatech položky {key}.")
+            metadata["modified"] = api.image_modified(image)
+            month, reason, assignment = classify(image, timezone_name, modified=metadata["modified"])
         if reason:
             plan["skipped"].append({**metadata, "reason": reason})
         else:
@@ -275,7 +310,8 @@ def validate_plan(plan):
             raise AppError("Neplatná cílová galerie v plánu.")
         for photo in group["photos"]:
             key = photo["key"]
-            assigned_month, _, assignment = photo_month(photo["taken"], plan["zone"])
+            assigned_month, _, assignment = assign_date(photo["taken"], photo.get("filename"),
+                                                         photo.get("modified"), plan["zone"])
             if (not matches(key, ID) or key in seen or not image_uri(photo["uri"], plan["source"], key)
                     or assigned_month != month or photo.get("date_assignment", assignment) != assignment):
                 raise AppError("Neplatný nebo duplicitní snímek v plánu.")
@@ -313,7 +349,8 @@ def show_plan(plan, remaining=None, emit=print):
             title = [f"Přeskočeno {skipped['key']}", skipped["reason"]]
             details = []
             for field, label, line in (
-                ("filename", "soubor", title), ("taken", "pořízeno", details), ("uploaded", "nahráno", details),
+                ("filename", "soubor", title), ("taken", "pořízeno", details), ("modified", "upraveno", details),
+                ("uploaded", "nahráno", details),
                 ("title", "titulek", details), ("web_uri", "otevřít", details),
             ):
                 value = skipped.get(field)

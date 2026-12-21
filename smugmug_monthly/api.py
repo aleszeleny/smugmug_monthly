@@ -153,6 +153,30 @@ class Api:
     def node(self, uri):
         return self.get(uri)["Node"]
 
+    def image_modified(self, image):
+        uris = image.get("Uris", {})
+        if "ImageMetadata" in uris:
+            uri = link(image, "ImageMetadata")
+            key = re.escape(image["ImageKey"])
+            if not re.fullmatch(rf"/api/v2/image/{key}(?:-[0-9]+)?!metadata", uri):
+                raise AppError("Odkaz na metadata neodpovídá snímku.")
+            locator = "ImageMetadata"
+        else:
+            expected_uri = image["Uri"] + "!metadata"
+            uri = link(image, "AlbumImageMetadata") if "AlbumImageMetadata" in uris else expected_uri
+            if uri != expected_uri:
+                raise AppError("Odkaz na metadata neodpovídá snímku.")
+            locator = "AlbumImageMetadata"
+        try:
+            response = self.get(uri, params={"_filter": "DateTimeModified"})
+        except ApiError as error:
+            if error.status in {403, 404}:
+                return None
+            raise
+        metadata = response.get(locator)
+        value = metadata.get("DateTimeModified") if isinstance(metadata, dict) else None
+        return value if isinstance(value, str) and value.strip() else None
+
     def move_options(self, album_uri):
         _, result = self.request("OPTIONS", album_uri + "!moveimages")
         options = result.get("Options", {})

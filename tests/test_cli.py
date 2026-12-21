@@ -52,6 +52,7 @@ class SmugMugFixture:
         self.options_enabled = True
         self.move_action = None
         self.create_timeout = False
+        self.modified_dates = {}
         self.add_node(ROOT, None, "Folder", "")
         self.add_node("/api/v2/node/Source", ROOT, "Album", "Android-Auto-Upload", SOURCE)
         self.add_node(TARGET, ROOT, "Folder", "Android-Ales")
@@ -115,6 +116,12 @@ class SmugMugFixture:
             items = [{"Uri": base + "/image/" + key + "-7", "ImageKey": key, **photo}
                      for key, photo in self.albums[base].items()]
             return self.page("AlbumImage", items, parsed)
+        if action == "metadata":
+            key = base.rsplit("/", 1)[-1].split("-")[0]
+            assert params == {"_filter": "DateTimeModified"}
+            return response({"Response": {"AlbumImageMetadata": {
+                "DateTimeModified": self.modified_dates.get(key),
+            }}})
         if action == "moveimages":
             assert method == "POST"
             uris = data["MoveUris"].split(",")
@@ -369,6 +376,34 @@ class CliTests(unittest.TestCase):
                           "local_taken": "2026-07-31T23:48:36"})
         self.assertEqual(self.apply()[0], 0)
         self.assertNotIn("LocalTime", self.fixture.albums[SOURCE])
+
+    def test_missing_taken_uses_modified_only_when_android_filename_agrees(self):
+        examples = {"Lh4pJT7": "092152", "Conflicting": "092153", "NoMetadata": "092152"}
+        for key, clock in examples.items():
+            item = self.fixture.photo(taken=None)
+            item.update(FileName=f"IMG_20250227_{clock}683.jpg", LastUpdated="2025-02-27T09:21:52+00:00")
+            self.fixture.albums[SOURCE][key] = item
+        self.fixture.modified_dates.update(Lh4pJT7="2025:02:27 09:21:52", Conflicting="2025-02-27 09:21:52")
+        self.fixture.albums[SOURCE]["JuneA"]["FileName"] = "IMG_20250227_092152683.jpg"
+        plan = self.plan()
+        photo, = plan["months"]["2025-02"]["photos"]
+        self.assertEqual(photo["key"], "Lh4pJT7")
+        self.assertIsNone(photo["taken"])
+        self.assertEqual(photo["modified"], "2025:02:27 09:21:52")
+        self.assertEqual(photo["date_assignment"]["source"], "modified_and_filename")
+        self.assertEqual(photo["date_assignment"]["filename_time"], "2025-02-27T09:21:52")
+        self.assertEqual(photo["date_assignment"]["basis"], "assumed_configured_timezone")
+        skipped = {item["key"]: item["reason"] for item in plan["skipped"]}
+        self.assertEqual(skipped["Conflicting"], "datum úpravy nesouhlasí s časem v názvu souboru")
+        self.assertEqual(skipped["NoMetadata"], "chybí datum pořízení")
+        self.assertNotIn(("GET", SOURCE + "/image/JuneA-7!metadata"), self.fixture.calls)
+        self.fixture.modified_dates["Lh4pJT7"] = "2025:02:27 09:21:53"
+        with self.assertRaisesRegex(AppError, "Lh4pJT7 už neodpovídá plánu"):
+            self.apply()
+        self.assertFalse(any(method == "POST" for method, _ in self.fixture.calls))
+        self.fixture.modified_dates["Lh4pJT7"] = photo["modified"]
+        self.assertEqual(self.apply()[0], 0)
+        self.assertNotIn("Lh4pJT7", self.fixture.albums[SOURCE])
 
     def test_configured_progress_ticks_while_second_year_batch_is_waiting(self):
         self.fixture.albums[SOURCE]["JulyA"]["DateTimeOriginal"] = "2025-07-14T12:00:00Z"

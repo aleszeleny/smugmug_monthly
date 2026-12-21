@@ -22,7 +22,7 @@ def batch_size(value):
 
 def parser():
     command = argparse.ArgumentParser(prog="smugmug-monthly", description="Třídění fotek a videí podle měsíce pořízení")
-    command.add_argument("--config", type=Path, default=config_path(), help="cesta k místní konfiguraci")
+    command.add_argument("--config", type=Path, help="cesta k místní konfiguraci")
     subcommands = command.add_subparsers(dest="command", required=True)
     subcommands.add_parser("authorize", help="místní autorizace SmugMug")
     plan = subcommands.add_parser("plan", help="čtecí plán přesunu")
@@ -99,7 +99,7 @@ def main(args=None):
     if len(args) == start or (len(args) > start and args[start].split("=", 1)[0] in {"--source", "--target", "--output"}):
         args.insert(start, "plan")
     options = parser().parse_args(args)
-    config = options.config.expanduser().absolute()
+    config = (options.config or config_path()).expanduser().absolute()
     emit(f"Start {options.command} · konfigurace {config}")
     try:
         return run(options, config)
