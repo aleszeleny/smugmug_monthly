@@ -78,6 +78,7 @@ class Api:
     def __init__(self, session):
         self.session = session
         self.not_before = 0.0
+        self.report_wait = None
 
     @classmethod
     def from_credentials(cls, values):
@@ -88,7 +89,13 @@ class Api:
         uri = api_uri(uri)
         attempts = 4 if method in {"GET", "OPTIONS"} else 1
         for attempt in range(attempts):
-            time.sleep(max(0, self.not_before - time.monotonic()))
+            delay = max(0, self.not_before - time.monotonic())
+            if self.report_wait is not None and (delay >= 1 or attempt):
+                if attempt:
+                    self.report_wait(f"SmugMug nevrátil použitelnou odpověď · další pokus za {delay:.1f} s.")
+                else:
+                    self.report_wait(f"Čekám podle limitu SmugMugu · další požadavek za {delay:.1f} s.")
+            time.sleep(delay)
             response = None
             try:
                 request_body = {} if payload is None else {"data": payload}
@@ -152,6 +159,31 @@ class Api:
 
     def node(self, uri):
         return self.get(uri)["Node"]
+
+    def album_images(self, album, image_ids):
+        prefix = album + "/image/"
+        params = {
+            "_filter": "Uri,ImageKey,IsVideo,Processing,Origin,Movable,DateTimeOriginal,FileName",
+            "_filteruri": "ImageMetadata,AlbumImageMetadata",
+        }
+        result = self.get(prefix + ",".join(image_ids), params=params)
+        items = result.get("AlbumImage")
+        if isinstance(items, dict):
+            items = [items]
+        keys = {image_id.split("-", 1)[0] for image_id in image_ids}
+        images = {}
+        if not isinstance(items, list):
+            raise AppError("SmugMug nevrátil platný seznam položek dávky.")
+        for item in items:
+            key = item.get("ImageKey")
+            uri = item.get("Uri", "")
+            if (key not in keys or key in images
+                    or not re.fullmatch(rf"{re.escape(prefix + key)}(?:-[0-9]+)?", uri)):
+                raise AppError("SmugMug vrátil neplatnou nebo opakovanou položku dávky.")
+            images[key] = item
+        if images.keys() != keys:
+            raise AppError("SmugMug nevrátil všechny požadované položky dávky.")
+        return images
 
     def image_modified(self, image):
         uris = image.get("Uris", {})

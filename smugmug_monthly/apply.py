@@ -7,8 +7,9 @@ import time
 from contextlib import contextmanager
 
 from .api import ApiError, link
-from .organizer import (account, child_map, classify, display_path, existing_node, media_count, move_preflight, node_uri,
-                        show_plan, snapshot, target_album, validate_album, validate_ancestry, validate_node, validate_plan)
+from .organizer import (GalleryChanged, account, child_map, classify, display_path, existing_node, media_count,
+                        move_preflight, node_uri, show_plan, snapshot, target_album, validate_album,
+                        validate_ancestry, validate_node, validate_plan)
 from .output import Progress, timestamped
 from .storage import AppError, DEFAULT_PROGRESS_INTERVAL, write_json
 
@@ -108,10 +109,13 @@ def ensure_node(api, journal, path, parent, kind, expected, owner, stop, emit):
     name = path.rsplit("/", 1)[-1]
     created = None
     failure = None
+    label = "složku" if kind == "Folder" else "galerii"
+    emit(f"Zakládám {label} {path}.")
     try:
         created = api.create(parent, kind, name)
     except ApiError as error:
         failure = error
+    emit(f"Ověřuji založení cíle {path}.")
     node = target_node(api, journal, path, parent, kind, created["Uri"] if created else None,
                        child_map(api, parent), owner)
     if node is not None:
@@ -127,7 +131,7 @@ def ensure_node(api, journal, path, parent, kind, expected, owner, stop, emit):
     return node
 
 
-def state_of(api, photo, source, destination, month, timezone_name):
+def state_of(api, photo, source, destination, month, timezone_name, emit):
     key = photo["key"]
     expected_video = photo.get("is_video")
     if key in source and key not in destination:
@@ -135,10 +139,13 @@ def state_of(api, photo, source, destination, month, timezone_name):
         modified = photo.get("modified")
         if (item["Uri"] != photo["uri"] or item.get("DateTimeOriginal") != photo["taken"]
                 or (expected_video is not None and item.get("IsVideo") is not expected_video)
-                or (modified is not None and (item.get("FileName") != photo["filename"]
-                                              or api.image_modified(item) != modified))
+                or (modified is not None and item.get("FileName") != photo["filename"])
                 or classify(item, timezone_name, modified=modified)[0] != month):
             raise AppError(f"Snímek {key} už neodpovídá plánu.")
+        if modified is not None:
+            emit(f"Ověřuji datum úpravy v metadatech položky {key}.")
+            if api.image_modified(item) != modified:
+                raise AppError(f"Snímek {key} už neodpovídá plánu.")
         return "pending"
     if key not in source and key in destination:
         item = destination[key]
@@ -150,19 +157,23 @@ def state_of(api, photo, source, destination, month, timezone_name):
     raise AppError(f"Snímek {key} je v obou galeriích nebo chybí v obou. Ověřte jeho umístění.")
 
 
-def target_structure(api, journal, plan):
+def target_structure(api, journal, plan, emit):
     owner = plan["account"]
     root = plan["target"]
     children = child_map(api, root) if plan["years"] else {}
     names = {}
     folders = {}
     for year, expected in sorted(plan["years"].items()):
+        if year.casefold() in children:
+            emit(f"Ověřuji cílovou složku {year}.")
         folder = target_node(api, journal, year, root, "Folder", expected, children, owner)
         folders[year] = folder
         names[year] = child_map(api, folder["Uri"]) if folder else {}
     for month, group in sorted(plan["months"].items()):
         year = month[:4]
         folder = folders[year]
+        if month.casefold() in names[year]:
+            emit(f"Ověřuji cílovou galerii {year}/{month}.")
         node = target_node(api, journal, f"{year}/{month}", folder["Uri"], "Album", group["node"],
                            names[year], owner) if folder else None
         if folder is None and journal.data["nodes"].get(f"{year}/{month}"):
@@ -173,22 +184,45 @@ def target_structure(api, journal, plan):
         yield month, uri
 
 
-def verify_batch(api, source_uri, target_uri, batch, month, timezone_name, *, poll=False):
-    for delay in ([0, 1, 2, 4] if poll else [0]):
+def read_gallery(api, uri, label, emit, *, pages=False):
+    if not pages:
+        emit(f"Načítám seznam položek · {label}.")
+    try:
+        return snapshot(api, uri, emit=emit if pages else None)
+    except GalleryChanged as error:
+        emit(f"{label}. Opakuji čtení. {error}")
+    try:
+        return snapshot(api, uri, emit=emit if pages else None)
+    except GalleryChanged as error:
+        raise GalleryChanged(f"{label} · {error}") from None
+
+
+def verify_moved_batch(api, target_uri, batch, image_ids, month, timezone_name, emit):
+    for delay in (0, 1, 2, 4):
         if delay:
+            emit(f"Výsledek dávky ještě není potvrzen · další kontrola za {delay} s.")
             time.sleep(delay)
-        source = snapshot(api, source_uri)
-        destination = snapshot(api, target_uri)
+        emit(f"Ověřuji položky dávky přímo v cílové galerii {month}.")
+        try:
+            destination = api.album_images(target_uri, image_ids)
+        except ApiError as error:
+            # Multi-get returns 404 for the entire request if a single member
+            # is missing, and may redirect if the image's serial has changed.
+            if error.status not in {301, 302, 307, 308, 404}:
+                raise
+            destination = read_gallery(api, target_uri, f"cílová galerie {month}", emit)
         states = {}
         errors = []
         for photo in batch:
+            if photo["key"] not in destination:
+                continue
             try:
-                states[photo["key"]] = state_of(api, photo, source, destination, month, timezone_name)
+                states[photo["key"]] = state_of(api, photo, {}, destination, month, timezone_name, emit)
             except AppError as error:
                 errors.append(error)
-        if not errors and all(state == "done" for state in states.values()):
+        if len(states) == len(batch):
             break
-    return source, states, errors
+    return states, errors
 
 
 def verify_account(api, plan):
@@ -215,15 +249,18 @@ def execute(api, plan, journal, size, stop, stats, emit, confirm, progress):
     root = plan["target"]
     timezone_name = plan["zone"]
     stop.check()
+    emit("Ověřuji přihlášený účet, umístění a soukromí zdrojové galerie a cílové složky.")
     account_root = verify_account(api, plan)
-    targets = dict(target_structure(api, journal, plan))
-    source = snapshot(api, source_uri)
-    destinations = {month: snapshot(api, uri) if uri else {} for month, uri in targets.items()}
+    emit("Kontroluji existující cílové složky a galerie podle plánu.")
+    targets = dict(target_structure(api, journal, plan, emit))
+    source = read_gallery(api, source_uri, "zdrojová galerie", emit, pages=True)
+    destinations = {month: read_gallery(api, uri, f"cílová galerie {month}", emit) if uri else {}
+                    for month, uri in targets.items()}
     todo = {}
     for month, group in sorted(plan["months"].items()):
         destination = destinations[month]
         todo[month] = [photo for photo in group["photos"]
-                       if state_of(api, photo, source, destination, month, timezone_name) == "pending"]
+                       if state_of(api, photo, source, destination, month, timezone_name, emit) == "pending"]
         stats["previous"] += len(group["photos"]) - len(todo[month])
 
     pending = journal.data["batch"]
@@ -232,19 +269,20 @@ def execute(api, plan, journal, size, stop, stats, emit, confirm, progress):
         if pending["target"] != targets[pending["month"]] or not pending["keys"]:
             raise AppError("Rozpracovaná dávka neodpovídá cíli v plánu.")
         if pending.get("async") and any(
-            state_of(api, by_key[key], source, destinations[pending["month"]], pending["month"], timezone_name) != "done"
-            for key in pending["keys"]
+            state_of(api, by_key[key], source, destinations[pending["month"]], pending["month"], timezone_name, emit)
+            != "done" for key in pending["keys"]
         ):
             raise AppError("SmugMug přijal předchozí dávku asynchronně. Zatím není celá ověřena, spusťte apply později.")
 
     show_plan(plan, {month: len(photos) for month, photos in todo.items()}, emit)
     emit(f"Již v cíli {stats['previous']} · k provedení {sum(map(len, todo.values()))}")
-    progress.prepare(plan, todo)
+    progress.prepare(plan, todo, size)
     stop.check()
     if not any(todo.values()):
         if todo:
             progress.update(next(reversed(todo)))
         return
+    emit("Zjišťuji, zda SmugMug podporuje dávkový přesun.")
     move_preflight(api, next((targets[month] for month, photos in todo.items() if photos and targets[month]), source_uri))
     stop.check()
     stop.waiting_for_confirmation = True
@@ -255,28 +293,31 @@ def execute(api, plan, journal, size, stop, stats, emit, confirm, progress):
     finally:
         stop.waiting_for_confirmation = False
     stop.check()
+    emit(f"Přesun potvrzen · zbývající dávky {progress.batches}.")
+    progress.begin()
     journal.data["batch"] = None
     journal.save()
 
-    progress.update(next(month for month, photos in todo.items() if photos))
-    progress.start()
     for month, photos in todo.items():
         if not photos:
             continue
         stop.check()
-        progress.update(month)
         year = month[:4]
         group = plan["months"][month]
-        folder = ensure_node(api, journal, year, root, "Folder", plan["years"][year], owner, stop, emit)
         path = f"{year}/{month}"
+        emit(f"Připravuji cílovou složku a galerii {path}.")
+        folder = ensure_node(api, journal, year, root, "Folder", plan["years"][year], owner, stop, emit)
         node = ensure_node(api, journal, path, folder["Uri"], "Album", group["node"], owner, stop, emit)
         target = target_album(api, node, owner)
         if target == source_uri or (group["album"] and group["album"] != target):
             raise AppError("Cílová galerie neodpovídá plánu.")
+        emit(f"Ověřuji podporu dávkového přesunu do galerie {path}.")
         move_preflight(api, target)
         batches = (len(photos) + size - 1) // size
         for offset in range(0, len(photos), size):
             stop.check()
+            number = offset // size + 1
+            emit(f"Ověřuji umístění a soukromí zdroje a cíle {path} · před dávkou {number}/{batches}.")
             current = api.node(root)
             validate_node(current, "Folder", owner)
             if current["UrlPath"] != plan["target_path"]:
@@ -296,35 +337,44 @@ def execute(api, plan, journal, size, stop, stats, emit, confirm, progress):
             if target_album(api, checked_node, owner) != target:
                 raise AppError("Cílová galerie byla nahrazena.")
             batch = photos[offset:offset + size]
-            source, states, errors = verify_batch(api, source_uri, target, batch, month, timezone_name)
-            if errors:
-                raise errors[0]
-            if any(state != "pending" for state in states.values()):
-                raise AppError("Umístění snímků se změnilo během apply. Spusťte stejný plán znovu.")
+            image_ids = [photo["uri"].rsplit("/", 1)[1] for photo in batch]
+            destination = read_gallery(api, target, f"cílová galerie {month}", emit)
+            emit(f"Ověřuji {media_count(len(batch))} dávky přímo ve zdrojové galerii.")
+            try:
+                source = api.album_images(source_uri, image_ids)
+            except ApiError as error:
+                if error.status in {301, 302, 307, 308, 404}:
+                    raise AppError("Zdrojové položky už neodpovídají plánu. Spusťte stejný plán znovu.") from None
+                raise
+            for photo in batch:
+                state_of(api, photo, source, destination, month, timezone_name, emit)
             stop.check()
-            number = offset // size + 1
-            emit(f"Přesouvám {display_path(plan['target_path'])}/{path} · dávka {number}/{batches} · "
-                 f"{media_count(len(batch))}")
             record = {"month": month, "target": target, "keys": [photo["key"] for photo in batch], "async": False}
             journal.data["batch"] = record
             journal.save()
             stop.check()
-            failure = None
-            try:
-                status, _ = api.move(target, [source[photo["key"]]["Uri"] for photo in batch])
-                if status == 202:
-                    record["async"] = True
-                    journal.save()
-            except ApiError as error:
-                failure = error
-            try:
-                _, states, errors = verify_batch(api, source_uri, target, batch, month, timezone_name, poll=True)
-            except (AppError, KeyError, TypeError):
-                stats["failed"] += len(batch)
-                raise
+            emit(f"Přesouvám {display_path(plan['target_path'])}/{path} · dávka {number}/{batches} · "
+                 f"{media_count(len(batch))}")
+            progress.update(month)
+            with progress.reporting():
+                failure = None
+                try:
+                    status, _ = api.move(target, [source[photo["key"]]["Uri"] for photo in batch])
+                    if status == 202:
+                        record["async"] = True
+                        journal.save()
+                except ApiError as error:
+                    failure = error
+                emit(f"Ověřuji výsledek přesunu do galerie {path} · dávka {number}/{batches}.")
+                try:
+                    states, errors = verify_moved_batch(api, target, batch, image_ids, month, timezone_name, emit)
+                except (AppError, KeyError, TypeError):
+                    stats["failed"] += len(batch)
+                    raise
             done = sum(state == "done" for state in states.values())
             stats["moved"] += done
-            progress.update(month, done)
+            progress.update(month, done, completed=done == len(batch))
+            progress.print_current()
             if done == len(batch):
                 journal.data["batch"] = None
                 journal.save()

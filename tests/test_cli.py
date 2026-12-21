@@ -116,6 +116,14 @@ class SmugMugFixture:
             items = [{"Uri": base + "/image/" + key + "-7", "ImageKey": key, **photo}
                      for key, photo in self.albums[base].items()]
             return self.page("AlbumImage", items, parsed)
+        if "/image/" in base and not action:
+            album, ids = base.split("/image/")
+            keys = [image_id.split("-")[0] for image_id in ids.split(",")]
+            if any(key not in self.albums[album] for key in keys):
+                return response({}, 404)
+            items = [{"Uri": album + "/image/" + key + "-7", "ImageKey": key, **self.albums[album][key]}
+                     for key in keys]
+            return response({"Response": {"AlbumImage": items[0] if len(items) == 1 else items}})
         if action == "metadata":
             key = base.rsplit("/", 1)[-1].split("-")[0]
             assert params == {"_filter": "DateTimeModified"}
@@ -326,6 +334,12 @@ class CliTests(unittest.TestCase):
         self.assertEqual(output.splitlines()[0], "Zdrojová galerie /Android-Auto-Upload · cílový kořen /Android-Ales")
         self.assertIn("Založena galerie 2024/2024-06", output)
         self.assertIn("Přesouvám /Android-Ales/2024/2024-06 · dávka 1/1", output)
+        self.assertLess(output.index("Načítám stránku 1 zdrojové galerie"), output.index("K přesunu podle plánu"))
+        self.assertLess(output.index("Přesun potvrzen"), output.index("Zakládám složku 2024"))
+        self.assertLess(output.index("Přesouvám"), output.index("Postup"))
+        self.assertIn("uplynulo ", output)
+        self.assertIn("odhad ", output)
+        self.assertIn("zbývá 0:00:00", output)
         self.assertIn("celkem 3/3 (100.00%)", output)
         code, output = self.apply()
         self.assertEqual(code, 0)
@@ -336,11 +350,31 @@ class CliTests(unittest.TestCase):
     def test_batch_size_and_progress(self):
         self.fixture.albums[SOURCE] = {f"Photo{index:03d}": self.fixture.photo() for index in range(120)}
         self.plan()
+        self.fixture.calls.clear()
         code, output = self.apply()
         self.assertEqual(code, 0)
         self.assertEqual([len(uris) for _, uris in self.fixture.moves], [50, 50, 20])
         self.assertIn("dávka 2/3 · 50 položek", output)
         self.assertIn("celkem 120/120 (100.00%) · rok 2024 120/120 (100.00%)", output)
+        # The fixture returns two items per page. The source is paginated once at startup.
+        self.assertEqual(self.fixture.calls.count(("GET", SOURCE + "!images")), 60)
+        source_batches = [path for method, path in self.fixture.calls
+                          if method == "GET" and path.startswith(SOURCE + "/image/")]
+        self.assertEqual([len(path.rsplit("/", 1)[1].split(",")) for path in source_batches], [50, 50, 20])
+        target = self.fixture.moves[0][0]
+        self.assertEqual(sum(method == "GET" and path.startswith(target + "/image/")
+                             for method, path in self.fixture.calls), 3)
+
+    def test_batch_reads_current_source_dates_after_confirmation(self):
+        self.plan()
+
+        def confirm():
+            self.fixture.albums[SOURCE]["JuneA"]["DateTimeOriginal"] = "2024-06-17T12:00:00Z"
+            return True
+
+        with self.assertRaisesRegex(AppError, "JuneA už neodpovídá plánu"):
+            self.apply(confirm=confirm)
+        self.assertFalse(self.fixture.moves)
 
     def test_video_uses_planned_timezone_and_moves_with_photos(self):
         timestamp = "2024-06-30T16:30:00Z"
@@ -420,7 +454,7 @@ class CliTests(unittest.TestCase):
 
         def capture(message, **_kwargs):
             messages.append(message)
-            if expected in message:
+            if expected in message and sum(expected in previous for previous in messages) == 2:
                 tick.set()
 
         def move(base, uris):
@@ -442,6 +476,27 @@ class CliTests(unittest.TestCase):
         with self.assertRaisesRegex(AppError, "neodpovídá plánu"):
             self.apply()
         self.assertFalse(any(method == "POST" for method, _ in self.fixture.calls))
+
+    def test_apply_retries_an_inconsistent_gallery_listing(self):
+        self.plan()
+        self.fixture.calls.clear()
+        request = self.fixture.request
+        inconsistent_read = True
+
+        def stale_count(method, url, **kwargs):
+            nonlocal inconsistent_read
+            reply = request(method, url, **kwargs)
+            if (inconsistent_read and urlsplit(url).path == SOURCE
+                    and ("GET", SOURCE + "!images") in self.fixture.calls):
+                reply.json.return_value["Response"]["Album"]["ImageCount"] += 1
+                inconsistent_read = False
+            return reply
+
+        with patch.object(self.fixture, "request", side_effect=stale_count):
+            code, output = self.apply()
+        self.assertEqual(code, 0)
+        self.assertIn("zdrojová galerie. Opakuji čtení.", output)
+        self.assertEqual(len(self.fixture.moves), 2)
 
     def test_overlapping_target_appears_after_plan(self):
         self.plan()

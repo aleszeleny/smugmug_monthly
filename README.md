@@ -74,7 +74,9 @@ Výstup uvádí místní datum a čas s posunem vůči UTC. Na začátku a na ko
 
 V Organizéru vyhledávejte podle titulku nebo klíčových slov. Dokumentace neuvádí vyhledávání podle `ImageKey`, proto je nejsnazší otevřít odkaz ze seznamu. Název souboru pomůže při řazení nebo při dohledávání originálu. [SmugMug Organizer](https://www.smugmughelp.com/hc/en-us/articles/18212517822484-Organize-my-content)
 
-Během `apply` se každých 30 sekund vypisuje počet a procento ověřených přesunů za celý plán, aktuální rok a aktuální měsíc. Nastavení `progress_interval_seconds` přijímá kladný celý počet sekund. Hlášení běží i během čekání na odpověď API. Do postupu se započítávají také přesuny potvrzené při opakovaném spuštění.
+`apply` načte celý seznam položek zdrojové galerie při spuštění. Těsně před přesunem načte z API čerstvé údaje konkrétních položek dávky. Po přesunu ověří jejich přítomnost v cíli jako originály. Pokud SmugMug vrátí neúplný výsledek dávky, CLI ověří položky podle seznamu cílové galerie. Při nesouladu počtů nebo času poslední změny při čtení seznamu vypíše zjištěný rozdíl a čtení jednou zopakuje. [SmugMug Multi-get](https://api.smugmug.com/api/v2/doc/advanced/multi-get.html)
+
+Od odesílání dávky do ověření výsledku se každých 30 sekund vypisuje počet a procento ověřených přesunů za celý plán, aktuální rok a aktuální měsíc. Nastavení `progress_interval_seconds` přijímá kladný celý počet sekund. Počty zahrnují také přesuny potvrzené při opakovaném spuštění. Uplynulý čas se měří od potvrzení přesunu. Odhad zbývajícího času vychází od první ověřené dávky z průměrného tempa aktuálního běhu včetně přípravy a ověřování.
 
 První **Ctrl+C** zastaví práci po ověření aktuální dávky nebo právě založeného uzlu. Druhý **Ctrl+C** ukončí program okamžitě s kódem 130. Server přitom může ještě dokončit odeslaný požadavek. Ke zjištění skutečného výsledku spusťte stejný `apply` se stejným plánem a ponechte u něj soubor `.state.json`. CLI přesunuté snímky přeskočí. Pokud SmugMug přijal dávku asynchronně a její výsledek ještě není potvrzen, spusťte `apply` později. Stavové soubory a plán obsahují identifikátory soukromých galerií a snímků.
 

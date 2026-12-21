@@ -156,6 +156,10 @@ def validate_album(album, owner):
         raise AppError("Očekává se soukromá galerie přihlášeného účtu.")
 
 
+class GalleryChanged(AppError):
+    pass
+
+
 def snapshot(api, uri, *, emit=None):
     if emit is not None:
         emit("Zjišťuji počet položek ve zdrojové galerii.")
@@ -176,9 +180,13 @@ def snapshot(api, uri, *, emit=None):
     if emit is not None:
         emit(f"Načteno {len(images)} položek · ověřuji, že se zdrojová galerie během čtení nezměnila.")
     end = api.album(uri)
-    if ((images and not start.get("ImagesLastUpdated")) or start.get("ImagesLastUpdated") != end.get("ImagesLastUpdated")
-            or start.get("ImageCount") != len(images) or end.get("ImageCount") != len(images)):
-        raise AppError("Galerie se během čtení změnila nebo počet výsledků nesouhlasí. Zkuste příkaz znovu.")
+    if start.get("ImageCount") != len(images) or end.get("ImageCount") != len(images):
+        raise GalleryChanged(f"Nesouhlasí počty položek galerie · před čtením {start.get('ImageCount')} · "
+                             f"načteno {len(images)} · po čtení {end.get('ImageCount')}.")
+    if images and not start.get("ImagesLastUpdated"):
+        raise GalleryChanged("SmugMug nevrátil čas poslední změny galerie.")
+    if start.get("ImagesLastUpdated") != end.get("ImagesLastUpdated"):
+        raise GalleryChanged("SmugMug vrátil odlišný čas poslední změny galerie před čtením a po něm.")
     return images
 
 

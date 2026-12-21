@@ -1,7 +1,10 @@
 import sys
 from collections import Counter
-from datetime import datetime
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from math import ceil
 from threading import Event, Lock, Thread
+from time import monotonic
 
 OUTPUT_LOCK = Lock()
 
@@ -25,11 +28,13 @@ class Progress:
         self.interval = interval
         self.emit = emit_message
         self.stopped = Event()
-        self.thread = None
         self.line = None
         self.emitted = None
+        self.started_at = None
+        self.batches_done = 0
+        self.estimated_duration = None
 
-    def prepare(self, plan, todo):
+    def prepare(self, plan, todo, size):
         self.month_totals = {month: len(group["photos"]) for month, group in plan["months"].items()}
         self.month_done = {month: total - len(todo[month]) for month, total in self.month_totals.items()}
         self.year_totals = Counter()
@@ -39,35 +44,56 @@ class Progress:
             self.year_done[month[:4]] += self.month_done[month]
         self.total = sum(self.month_totals.values())
         self.done = sum(self.month_done.values())
+        self.batches = sum((len(photos) + size - 1) // size for photos in todo.values())
 
-    def update(self, month, moved=0):
+    def begin(self):
+        self.started_at = monotonic()
+
+    def update(self, month, moved=0, *, completed=False):
         year = month[:4]
         self.month_done[month] += moved
         self.year_done[year] += moved
         self.done += moved
-        # Publish one complete snapshot for the reporter thread.
+        if completed:
+            self.batches_done += 1
+            self.estimated_duration = (monotonic() - self.started_at) * self.batches / self.batches_done
         self.line = (f"Postup · celkem {fraction(self.done, self.total)} · "
                      f"rok {year} {fraction(self.year_done[year], self.year_totals[year])} · "
                      f"měsíc {month} {fraction(self.month_done[month], self.month_totals[month])}")
 
-    def start(self):
-        self.print_current()
-        self.thread = Thread(target=self.report, name="smugmug-progress", daemon=True)
-        self.thread.start()
+    @contextmanager
+    def reporting(self):
+        self.stopped.clear()
+        if self.line != self.emitted:
+            self.print_current()
+        thread = Thread(target=self.report, name="smugmug-progress", daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            self.stopped.set()
+            thread.join()
 
     def print_current(self):
         line = self.line
         if line is not None:
-            self.emit(line)
             self.emitted = line
+            if self.started_at is not None:
+                elapsed = monotonic() - self.started_at
+                line += f" · uplynulo {timedelta(seconds=int(elapsed))}"
+                if self.batches_done == self.batches:
+                    line += " · zbývá 0:00:00"
+                elif self.estimated_duration is None or self.estimated_duration <= elapsed:
+                    line += " · odhad zbývajícího času čeká na ověření dávky"
+                else:
+                    remaining = ceil(self.estimated_duration - elapsed)
+                    line += f" · odhad zbývá {timedelta(seconds=remaining)}"
+            self.emit(line)
 
     def report(self):
         while not self.stopped.wait(self.interval):
             self.print_current()
 
     def finish(self):
-        self.stopped.set()
-        if self.thread is not None:
-            self.thread.join()
         if self.line != self.emitted:
             self.print_current()

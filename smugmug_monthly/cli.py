@@ -82,6 +82,7 @@ def run(options, config):
             emit(f"Plán uložen do {output}")
         else:
             path = plan_path(options.plan, values, config)
+            api.report_wait = emit
             return apply_plan(api, path.resolve(), options.batch_size, confirm, emit, config=config,
                               progress_interval=values.get(PROGRESS_FIELD, DEFAULT_PROGRESS_INTERVAL))
     finally:
