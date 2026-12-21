@@ -69,7 +69,7 @@ class Journal:
         write_json(self.path, self.data)
 
 
-def target_node(api, journal, path, parent, kind, expected, children, owner):
+def target_node(api, journal, path, parent, kind, expected, children, owner, *, node=None):
     name = path.rsplit("/", 1)[-1]
     recorded = journal.data["nodes"].get(path)
     child = children.get(name.casefold())
@@ -80,7 +80,7 @@ def target_node(api, journal, path, parent, kind, expected, children, owner):
         return None
     if wanted is None and path not in journal.data["nodes"]:
         raise AppError(f"Cíl {path} vznikl po sestavení plánu. Vytvořte nový plán.")
-    node = existing_node(api, child, kind, name, owner)
+    node = existing_node(api, child, kind, name, owner, node=node)
     parent_node = api.get(node["Uri"] + "!parent")["Node"]
     if parent_node["Uri"] != parent or link(parent_node, "User") != owner:
         raise AppError(f"Cíl {path} změnil rodiče.")
@@ -88,7 +88,7 @@ def target_node(api, journal, path, parent, kind, expected, children, owner):
         # A create may have reached SmugMug before its response reached us.
         # Only recover an empty, private child at the exact recorded location.
         if (kind == "Folder" and child_map(api, node["Uri"])) or (
-            kind == "Album" and snapshot(api, target_album(api, node, owner))
+            kind == "Album" and snapshot(api, link(node, "Album"), start=target_album(api, node, owner))
         ):
             raise AppError(f"Nepotvrzený cíl {path} obsahuje položky. Zkontrolujte jej a vytvořte nový plán.")
     return node
@@ -178,17 +178,18 @@ def target_structure(api, journal, plan, emit):
                            names[year], owner) if folder else None
         if folder is None and journal.data["nodes"].get(f"{year}/{month}"):
             raise AppError(f"Záznam cíle {month} nemá odpovídající roční složku.")
-        uri = target_album(api, node, owner) if node else None
+        album = target_album(api, node, owner) if node else None
+        uri = album["Uri"] if album else None
         if (group["album"] and uri != group["album"]) or uri == plan["source"]:
             raise AppError(f"Galerie {month} neodpovídá plánu.")
-        yield month, uri
+        yield month, (folder, node, album)
 
 
-def read_gallery(api, uri, label, emit, *, pages=False):
+def read_gallery(api, uri, label, emit, *, pages=False, start=None):
     if not pages:
         emit(f"Načítám seznam položek · {label}.")
     try:
-        return snapshot(api, uri, emit=emit if pages else None)
+        return snapshot(api, uri, emit=emit if pages else None, start=start)
     except GalleryChanged as error:
         emit(f"{label}. Opakuji čtení. {error}")
     try:
@@ -198,7 +199,8 @@ def read_gallery(api, uri, label, emit, *, pages=False):
 
 
 def verify_moved_batch(api, target_uri, batch, image_ids, month, timezone_name, emit):
-    for delay in (0, 1, 2, 4):
+    delays = (0, 1, 2, 4)
+    for attempt, delay in enumerate(delays, 1):
         if delay:
             emit(f"Výsledek dávky ještě není potvrzen · další kontrola za {delay} s.")
             time.sleep(delay)
@@ -210,6 +212,8 @@ def verify_moved_batch(api, target_uri, batch, image_ids, month, timezone_name, 
             # is missing, and may redirect if the image's serial has changed.
             if error.status not in {301, 302, 307, 308, 404}:
                 raise
+            if error.status == 404 and attempt < len(delays):
+                continue
             destination = read_gallery(api, target_uri, f"cílová galerie {month}", emit)
         states = {}
         errors = []
@@ -240,7 +244,7 @@ def verify_account(api, plan):
         if node["UrlPath"] != plan[field]:
             raise AppError("Zdroj nebo cílový kořen změnil cestu.")
         validate_ancestry(api, node, account_root)
-    return account_root
+    return account_root, source
 
 
 def execute(api, plan, journal, size, stop, stats, emit, confirm, progress):
@@ -250,12 +254,17 @@ def execute(api, plan, journal, size, stop, stats, emit, confirm, progress):
     timezone_name = plan["zone"]
     stop.check()
     emit("Ověřuji přihlášený účet, umístění a soukromí zdrojové galerie a cílové složky.")
-    account_root = verify_account(api, plan)
+    account_root, source_album = verify_account(api, plan)
+    source = read_gallery(api, source_uri, "zdrojová galerie", emit, pages=True, start=source_album)
     emit("Kontroluji existující cílové složky a galerie podle plánu.")
-    targets = dict(target_structure(api, journal, plan, emit))
-    source = read_gallery(api, source_uri, "zdrojová galerie", emit, pages=True)
-    destinations = {month: read_gallery(api, uri, f"cílová galerie {month}", emit) if uri else {}
-                    for month, uri in targets.items()}
+    structure = {}
+    targets = {}
+    destinations = {}
+    for month, (folder, node, album) in target_structure(api, journal, plan, emit):
+        structure[month] = folder, node
+        uri = album["Uri"] if album else None
+        targets[month] = uri
+        destinations[month] = read_gallery(api, uri, f"cílová galerie {month}", emit, start=album) if uri else {}
     todo = {}
     for month, group in sorted(plan["months"].items()):
         destination = destinations[month]
@@ -265,13 +274,12 @@ def execute(api, plan, journal, size, stop, stats, emit, confirm, progress):
 
     pending = journal.data["batch"]
     if pending:
-        by_key = {photo["key"]: photo for photo in plan["months"][pending["month"]]["photos"]}
-        if pending["target"] != targets[pending["month"]] or not pending["keys"]:
+        month = pending["month"]
+        keys = set(pending["keys"])
+        if (month not in targets or pending["target"] != targets[month] or not keys
+                or not keys <= {photo["key"] for photo in plan["months"][month]["photos"]}):
             raise AppError("Rozpracovaná dávka neodpovídá cíli v plánu.")
-        if pending.get("async") and any(
-            state_of(api, by_key[key], source, destinations[pending["month"]], pending["month"], timezone_name, emit)
-            != "done" for key in pending["keys"]
-        ):
+        if pending.get("async") and any(photo["key"] in keys for photo in todo[month]):
             raise AppError("SmugMug přijal předchozí dávku asynchronně. Zatím není celá ověřena, spusťte apply později.")
 
     show_plan(plan, {month: len(photos) for month, photos in todo.items()}, emit)
@@ -283,7 +291,8 @@ def execute(api, plan, journal, size, stop, stats, emit, confirm, progress):
             progress.update(next(reversed(todo)))
         return
     emit("Zjišťuji, zda SmugMug podporuje dávkový přesun.")
-    move_preflight(api, next((targets[month] for month, photos in todo.items() if photos and targets[month]), source_uri))
+    preflight_target = next((targets[month] for month, photos in todo.items() if photos and targets[month]), source_uri)
+    move_preflight(api, preflight_target)
     stop.check()
     stop.waiting_for_confirmation = True
     try:
@@ -305,40 +314,49 @@ def execute(api, plan, journal, size, stop, stats, emit, confirm, progress):
         year = month[:4]
         group = plan["months"][month]
         path = f"{year}/{month}"
-        emit(f"Připravuji cílovou složku a galerii {path}.")
-        folder = ensure_node(api, journal, year, root, "Folder", plan["years"][year], owner, stop, emit)
-        node = ensure_node(api, journal, path, folder["Uri"], "Album", group["node"], owner, stop, emit)
-        target = target_album(api, node, owner)
+        folder, node = structure[month]
+        if node is None or not (group["node"] or journal.data["nodes"].get(path)):
+            emit(f"Připravuji cílovou složku a galerii {path}.")
+            folder = ensure_node(api, journal, year, root, "Folder", plan["years"][year], owner, stop, emit)
+            node = ensure_node(api, journal, path, folder["Uri"], "Album", group["node"], owner, stop, emit)
+        target = link(node, "Album")
         if target == source_uri or (group["album"] and group["album"] != target):
             raise AppError("Cílová galerie neodpovídá plánu.")
-        emit(f"Ověřuji podporu dávkového přesunu do galerie {path}.")
-        move_preflight(api, target)
+        emit(f"Ověřuji umístění a soukromí zdroje a cíle {path}.")
+        albums = api.objects("Album", (source_uri, target))
+        current_source = albums[source_uri]
+        validate_album(current_source, owner)
+        source_node_uri = link(current_source, "Node")
+        if source_node_uri != link(source_album, "Node"):
+            raise AppError("Zdrojová galerie změnila svůj uzel.")
+        nodes = api.objects("Node", (root, source_node_uri, folder["Uri"], node["Uri"]))
+        current = nodes[root]
+        validate_node(current, "Folder", owner)
+        if current["UrlPath"] != plan["target_path"]:
+            raise AppError("Cílový kořen změnil cestu.")
+        validate_ancestry(api, current, account_root)
+        source_node = nodes[source_node_uri]
+        validate_node(source_node, "Album", owner)
+        if source_node["UrlPath"] != plan["source_path"]:
+            raise AppError("Zdrojová galerie změnila cestu.")
+        validate_ancestry(api, source_node, account_root)
+        checked_folder = target_node(api, journal, year, root, "Folder", folder["Uri"],
+                                     child_map(api, root), owner, node=nodes[folder["Uri"]])
+        checked_node = target_node(api, journal, path, checked_folder["Uri"], "Album", node["Uri"],
+                                   child_map(api, checked_folder["Uri"]), owner, node=nodes[node["Uri"]])
+        checked_album = target_album(api, checked_node, owner, album=albums[target])
+        if target != preflight_target:
+            emit(f"Ověřuji podporu dávkového přesunu do galerie {path}.")
+            move_preflight(api, target)
+
         batches = (len(photos) + size - 1) // size
         for offset in range(0, len(photos), size):
             stop.check()
             number = offset // size + 1
-            emit(f"Ověřuji umístění a soukromí zdroje a cíle {path} · před dávkou {number}/{batches}.")
-            current = api.node(root)
-            validate_node(current, "Folder", owner)
-            if current["UrlPath"] != plan["target_path"]:
-                raise AppError("Cílový kořen změnil cestu.")
-            validate_ancestry(api, current, account_root)
-            current_source = api.album(source_uri)
-            validate_album(current_source, owner)
-            source_node = api.node(link(current_source, "Node"))
-            validate_node(source_node, "Album", owner)
-            if source_node["UrlPath"] != plan["source_path"]:
-                raise AppError("Zdrojová galerie změnila cestu.")
-            validate_ancestry(api, source_node, account_root)
-            checked_folder = target_node(api, journal, year, root, "Folder", folder["Uri"],
-                                         child_map(api, root), owner)
-            checked_node = target_node(api, journal, path, checked_folder["Uri"], "Album", node["Uri"],
-                                       child_map(api, checked_folder["Uri"]), owner)
-            if target_album(api, checked_node, owner) != target:
-                raise AppError("Cílová galerie byla nahrazena.")
             batch = photos[offset:offset + size]
             image_ids = [photo["uri"].rsplit("/", 1)[1] for photo in batch]
-            destination = read_gallery(api, target, f"cílová galerie {month}", emit)
+            destination = read_gallery(api, target, f"cílová galerie {month}", emit,
+                                       start=checked_album if offset == 0 else None)
             emit(f"Ověřuji {media_count(len(batch))} dávky přímo ve zdrojové galerii.")
             try:
                 source = api.album_images(source_uri, image_ids)

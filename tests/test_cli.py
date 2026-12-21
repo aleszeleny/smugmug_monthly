@@ -138,15 +138,25 @@ class SmugMugFixture:
                 return self.move_action(base, uris)
             self.move_keys(base, uris)
             return response({"Response": {}})
+        if "," in base:
+            prefix, _, keys = base.rpartition("/")
+            uris = [prefix + "/" + key for key in reversed(keys.split(","))]
+            if prefix == "/api/v2/node" and all(uri in self.nodes for uri in uris):
+                return response({"Response": {"Node": [self.nodes[uri] for uri in uris]}})
+            if prefix == "/api/v2/album" and all(uri in self.albums for uri in uris):
+                return response({"Response": {"Album": [self.album_data(uri) for uri in uris]}})
+            return response({}, 404)
         if base in self.nodes:
             return response({"Response": {"Node": self.nodes[base]}})
         if base in self.albums:
-            node = next(uri for uri, item in self.nodes.items() if item["Uris"].get("Album", {}).get("Uri") == base)
-            return response({"Response": {"Album": {"Uri": base, "Privacy": "Private",
-                "WebUri": "https://demo.smugmug.com" + self.nodes[node]["UrlPath"],
-                "ImageCount": len(self.albums[base]), "ImagesLastUpdated": str(self.revision),
-                "Uris": relations(User=OWNER, AlbumImages=base + "!images", Node=node)}}})
+            return response({"Response": {"Album": self.album_data(base)}})
         raise AssertionError((method, path))
+
+    def album_data(self, uri):
+        node = next(key for key, item in self.nodes.items() if item["Uris"].get("Album", {}).get("Uri") == uri)
+        return {"Uri": uri, "Privacy": "Private", "WebUri": "https://demo.smugmug.com" + self.nodes[node]["UrlPath"],
+                "ImageCount": len(self.albums[uri]), "ImagesLastUpdated": str(self.revision),
+                "Uris": relations(User=OWNER, AlbumImages=uri + "!images", Node=node)}
 
     def children(self, method, base, data, parsed):
         if method == "GET":
@@ -356,6 +366,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual([len(uris) for _, uris in self.fixture.moves], [50, 50, 20])
         self.assertIn("dávka 2/3 · 50 položek", output)
         self.assertIn("celkem 120/120 (100.00%) · rok 2024 120/120 (100.00%)", output)
+        self.assertEqual(output.count("Ověřuji umístění a soukromí zdroje a cíle 2024/2024-06."), 1)
         # The fixture returns two items per page. The source is paginated once at startup.
         self.assertEqual(self.fixture.calls.count(("GET", SOURCE + "!images")), 60)
         source_batches = [path for method, path in self.fixture.calls
@@ -364,6 +375,11 @@ class CliTests(unittest.TestCase):
         target = self.fixture.moves[0][0]
         self.assertEqual(sum(method == "GET" and path.startswith(target + "/image/")
                              for method, path in self.fixture.calls), 3)
+        node_reads = [path for method, path in self.fixture.calls
+                      if method == "GET" and path.startswith("/api/v2/node/") and "," in path]
+        self.assertEqual([len(path.rsplit("/", 1)[1].split(",")) for path in node_reads], [4])
+        self.assertEqual(self.fixture.calls.count(("GET", SOURCE + "," + target.rsplit("/", 1)[1])), 1)
+        self.assertEqual(self.fixture.calls.count(("GET", target)), 5)
 
     def test_batch_reads_current_source_dates_after_confirmation(self):
         self.plan()
@@ -375,6 +391,33 @@ class CliTests(unittest.TestCase):
         with self.assertRaisesRegex(AppError, "JuneA už neodpovídá plánu"):
             self.apply(confirm=confirm)
         self.assertFalse(self.fixture.moves)
+
+    def test_existing_target_is_rechecked_once_after_confirmation(self):
+        folder = "/api/v2/node/Year2024"
+        node = "/api/v2/node/June"
+        album = "/api/v2/album/June"
+        self.fixture.add_node(folder, TARGET, "Folder", "2024")
+        self.fixture.add_node(node, folder, "Album", "2024-06", album)
+        self.plan()
+        confirmed_at = 0
+
+        def confirm():
+            nonlocal confirmed_at
+            confirmed_at = len(self.fixture.calls)
+            return True
+
+        def move(base, uris):
+            if base == album:
+                calls = self.fixture.calls[confirmed_at:]
+                self.assertEqual(calls.count(("GET", TARGET + "!children")), 1)
+                self.assertEqual(calls.count(("GET", folder + "!children")), 1)
+                self.assertEqual(calls.count(("GET", album)), 1)
+                self.assertEqual(self.fixture.calls.count(("OPTIONS", album + "!moveimages")), 1)
+            self.fixture.move_keys(base, uris)
+            return response({"Response": {}})
+
+        self.fixture.move_action = move
+        self.assertEqual(self.apply(confirm=confirm)[0], 0)
 
     def test_video_uses_planned_timezone_and_moves_with_photos(self):
         timestamp = "2024-06-30T16:30:00Z"
@@ -534,6 +577,8 @@ class CliTests(unittest.TestCase):
         self.fixture.move_action = move_one
         with self.assertRaises(ApiError):
             self.apply()
+        target = self.fixture.moves[0][0]
+        self.assertEqual(self.fixture.calls.count(("GET", target + "!images")), 2)
         record = json.loads(self.path.with_name(self.path.name + ".state.json").read_bytes())["batch"]
         self.assertEqual(record["keys"], ["JuneA", "JuneB"])
         self.fixture.move_action = None

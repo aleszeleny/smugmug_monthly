@@ -160,10 +160,11 @@ class GalleryChanged(AppError):
     pass
 
 
-def snapshot(api, uri, *, emit=None):
-    if emit is not None:
-        emit("Zjišťuji počet položek ve zdrojové galerii.")
-    start = api.album(uri)
+def snapshot(api, uri, *, emit=None, start=None):
+    if start is None:
+        if emit is not None:
+            emit("Zjišťuji počet položek ve zdrojové galerii.")
+        start = api.album(uri)
     images = {}
     images_endpoint = link(start, "AlbumImages")
     if images_endpoint != uri + "!images":
@@ -190,16 +191,19 @@ def snapshot(api, uri, *, emit=None):
     return images
 
 
-def target_album(api, node, owner):
-    album = api.album(link(node, "Album"))
+def target_album(api, node, owner, *, album=None):
+    uri = link(node, "Album")
+    if album is None:
+        album = api.album(uri)
     validate_album(album, owner)
-    if link(album, "Node") != node["Uri"]:
+    if album["Uri"] != uri or link(album, "Node") != node["Uri"]:
         raise AppError("Galerie neodpovídá cílovému uzlu.")
-    return album["Uri"]
+    return album
 
 
-def existing_node(api, child, kind, name, owner):
-    node = api.node(child["Uri"])
+def existing_node(api, child, kind, name, owner, *, node=None):
+    if node is None:
+        node = api.node(child["Uri"])
     validate_node(node, kind, owner)
     if node["UrlName"] != name or node["Uri"] != child["Uri"]:
         raise AppError("Cílový uzel neodpovídá očekávané cestě.")
@@ -260,7 +264,7 @@ def make_plan(api, source_arg, target_arg, *, timezone_name=ZONE, emit=None):
             "source_path": source_node["UrlPath"], "target": target["Uri"], "target_path": target["UrlPath"],
             "years": {}, "months": {}, "skipped": []}
     gallery_url = browser_url(source.get("WebUri")) or browser_url(source_node.get("WebUri"))
-    images = snapshot(api, source["Uri"], emit=emit)
+    images = snapshot(api, source["Uri"], emit=emit, start=source)
     for key in sorted(images):
         image = images[key]
         month, reason, assignment = classify(image, timezone_name)
@@ -291,7 +295,7 @@ def make_plan(api, source_arg, target_arg, *, timezone_name=ZONE, emit=None):
         if child:
             node = existing_node(api, child, "Album", month, owner)
             group["node"] = node["Uri"]
-            group["album"] = target_album(api, node, owner)
+            group["album"] = target_album(api, node, owner)["Uri"]
             if group["album"] == source["Uri"]:
                 raise AppError("Zdrojová galerie je zároveň cílem v plánu.")
     return plan

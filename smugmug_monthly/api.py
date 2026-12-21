@@ -160,6 +160,22 @@ class Api:
     def node(self, uri):
         return self.get(uri)["Node"]
 
+    def objects(self, locator, uris):
+        prefix, _, _ = uris[0].rpartition("/")
+        keys = [uri.rsplit("/", 1)[1] for uri in uris]
+        if any(uri != f"{prefix}/{key}" or not re.fullmatch(ID, key)
+               for uri, key in zip(uris, keys)):
+            raise AppError("Neplatné odkazy pro dávkové čtení SmugMugu.")
+        if len(set(uris)) != len(uris):
+            raise AppError("Duplicitní odkazy pro dávkové čtení SmugMugu.")
+        result = self.get(f"{prefix}/" + ",".join(keys)).get(locator)
+        if not isinstance(result, list) or not all(isinstance(item, dict) for item in result):
+            raise AppError("SmugMug nevrátil platnou dávkovou odpověď.")
+        objects = {item.get("Uri"): item for item in result}
+        if len(result) != len(uris) or objects.keys() != set(uris):
+            raise AppError("SmugMug nevrátil přesně požadované objekty.")
+        return objects
+
     def album_images(self, album, image_ids):
         prefix = album + "/image/"
         params = {
