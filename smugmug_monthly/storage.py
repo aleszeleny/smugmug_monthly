@@ -12,6 +12,9 @@ PLAN_PATH_FIELD = "plan_path"
 TEXT_SETTINGS = ("source", "target", PLAN_PATH_FIELD, "timezone")
 PROGRESS_FIELD = "progress_interval_seconds"
 DEFAULT_PROGRESS_INTERVAL = 30
+BATCH_SIZE_FIELD = "batch_size"
+MAX_BATCH_SIZE = 100
+DEFAULT_BATCH_SIZE = 100
 
 
 class AppError(Exception):
@@ -62,6 +65,11 @@ def read_credentials(path):
         if type(interval) is not int or not 1 <= interval <= TIMEOUT_MAX:
             raise AppError(f"Hodnota {PROGRESS_FIELD} musí být kladný celý počet sekund.")
         config[PROGRESS_FIELD] = interval
+    if BATCH_SIZE_FIELD in values:
+        size = values[BATCH_SIZE_FIELD]
+        if type(size) is not int or not 1 <= size <= MAX_BATCH_SIZE:
+            raise AppError(f"Hodnota {BATCH_SIZE_FIELD} musí být celé číslo od 1 do {MAX_BATCH_SIZE}.")
+        config[BATCH_SIZE_FIELD] = size
     return config
 
 
@@ -117,4 +125,4 @@ def save_credentials(path, values):
     config.update({key: values[key] for key in FIELDS})
     # Basic TOML strings use the JSON escapes emitted here for ASCII secrets.
     atomic_write(path, "".join(f"{key} = {json.dumps(config[key], ensure_ascii=False)}\n"
-                              for key in FIELDS + TEXT_SETTINGS + (PROGRESS_FIELD,) if key in config))
+                              for key in FIELDS + TEXT_SETTINGS + (PROGRESS_FIELD, BATCH_SIZE_FIELD) if key in config))

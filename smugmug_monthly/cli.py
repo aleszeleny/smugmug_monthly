@@ -9,14 +9,15 @@ from .api import Api, authorize
 from .apply import apply_plan
 from .organizer import ZONE, account, display_path, make_plan, show_plan
 from .output import emit, timestamped
-from .storage import (DEFAULT_PROGRESS_INTERVAL, PLAN_PATH_FIELD, PROGRESS_FIELD, AppError, PlanExists, config_path,
-                      credentials, save_credentials, write_json)
+from .storage import (BATCH_SIZE_FIELD, DEFAULT_BATCH_SIZE, DEFAULT_PROGRESS_INTERVAL, MAX_BATCH_SIZE,
+                      PLAN_PATH_FIELD, PROGRESS_FIELD, AppError, PlanExists, config_path, credentials,
+                      save_credentials, write_json)
 
 
 def batch_size(value):
     count = int(value)
-    if not 1 <= count <= 50:
-        raise argparse.ArgumentTypeError("velikost dávky musí být od 1 do 50")
+    if not 1 <= count <= MAX_BATCH_SIZE:
+        raise argparse.ArgumentTypeError(f"velikost dávky musí být od 1 do {MAX_BATCH_SIZE}")
     return count
 
 
@@ -31,7 +32,8 @@ def parser():
     plan.add_argument("--output", type=Path, help="výstupní soubor (přepíše plan_path z konfigurace)")
     apply = subcommands.add_parser("apply", help="spuštění schváleného plánu")
     apply.add_argument("--plan", type=Path, help="vstupní plán (přepíše plan_path z konfigurace)")
-    apply.add_argument("--batch-size", type=batch_size, default=50)
+    apply.add_argument("--batch-size", type=batch_size,
+                       help=f"velikost dávky (přepíše batch_size z konfigurace, výchozí {DEFAULT_BATCH_SIZE})")
     return command
 
 
@@ -83,7 +85,8 @@ def run(options, config):
         else:
             path = plan_path(options.plan, values, config)
             api.report_wait = emit
-            return apply_plan(api, path.resolve(), options.batch_size, confirm, emit, config=config,
+            size = options.batch_size if options.batch_size is not None else values.get(BATCH_SIZE_FIELD, DEFAULT_BATCH_SIZE)
+            return apply_plan(api, path.resolve(), size, confirm, emit, config=config,
                               progress_interval=values.get(PROGRESS_FIELD, DEFAULT_PROGRESS_INTERVAL))
     finally:
         api.session.close()

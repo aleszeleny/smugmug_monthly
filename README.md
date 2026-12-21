@@ -23,16 +23,30 @@ install -d -m 700 "$config_dir"
 chmod 600 "$config_dir/credentials.toml"
 ```
 
-V editoru uložte do souboru API klíč, secret a výchozí zdroj a cíl:
+### Ukázka souboru `credentials.toml`
+
+Uložte ukázku do `~/.config/smugmug-monthly/credentials.toml` nebo pod `$XDG_CONFIG_HOME`, pokud ho máte nastavený. Nahraďte hodnoty vlastním API klíčem, secretem a odkazy na galerie.
 
 ```toml
-api_key = "váš API klíč"
-api_secret = "váš API secret"
+# Údaje z nastavení API ve SmugMugu
+api_key = "VAS_API_KLIC"
+api_secret = "VAS_API_SECRET"
+
+# Přístupové údaje do souboru doplní příkaz smugmug-monthly authorize.
+# access_token = "VAS_ACCESS_TOKEN"
+# access_token_secret = "VAS_ACCESS_TOKEN_SECRET"
+
+# Zdrojová galerie a existující soukromá cílová složka
 source = "https://www.smugmug.com/app/organize/Android-Auto-Upload"
-target = "https://aleszeleny.smugmug.com/Android-Ales"
+target = "https://vas-ucet.smugmug.com/Android-Ales"
+
+# Relativní cesta k plánu se vyhodnocuje vůči adresáři konfigurace.
 plan_path = "android-plan.json"
 timezone = "Europe/Prague"
+
+# Interval výpisu průběhu v sekundách a maximální počet položek jedné dávky
 progress_interval_seconds = 30
+batch_size = 100
 ```
 
 Spusťte `smugmug-monthly authorize`. CLI otevře prohlížeč. Na stránce SmugMugu se případně přihlaste heslem a kódem z Google Authenticatoru a schvalte přístup **Full / Modify**. SmugMug pak zobrazí samostatný šestimístný kód OAuth. Ten zadejte do terminálu se skrytým vstupem. CLI ověří účet a uloží přístupový token a jeho secret. SmugMug uvádí, že token je platný až do odvolání. [Lokální OAuth 1.0a](https://api.smugmug.com/api/v2/doc/tutorial/authorization.html) · [MFA se SmugMugem](https://www.smugmughelp.com/hc/en-us/articles/19399691642132-Use-multi-factor-authentication-for-my-account)
@@ -58,6 +72,8 @@ Zdroj lze zadat také jako `AlbumKey` a cílovou složku jako `NodeID`. Pokud UR
 
 `plan_path` slouží jako výchozí soubor pro oba příkazy. Relativní hodnota se vyhodnotí vůči adresáři konfigurace. Bez nastavení použije CLI `smugmug-plan.json` v aktuálním adresáři. Volby `plan --output` a `apply --plan` přepíší nastavení pro jeden běh a jejich relativní cesty se vyhodnotí vůči aktuálnímu adresáři. Pokud soubor už existuje, `plan` ho chrání před přepsáním.
 
+Pole `created_at` v JSONu obsahuje čas dokončení plánu ve formátu ISO 8601 v UTC. `apply` přijímá i dříve uložené plány bez tohoto pole.
+
 Po kontrole plánu vytvořeného ve výchozí cestě spusťte:
 
 ```bash
@@ -66,7 +82,7 @@ smugmug-monthly apply
 
 U plánu uloženého přes `--output android-plan.json` použijte `smugmug-monthly apply --plan android-plan.json`.
 
-`apply` používá zdroj, cíle a časovou zónu z uloženého plánu a vyžaduje zadat `PRESUNOUT` v terminálu. Vypíše počet položek v plánu, hotové a zbývající položky, právě vytvořené složky a galerie, aktuální cílovou cestu i potvrzené počty. Výchozí dávka má nejvýše 50 položek jedné galerie. Velikost lze snížit volbou `--batch-size`. Pokud API nepovolí dávkový přesun nebo nelze ověřit výsledek, CLI skončí s chybou.
+`apply` používá zdroj, cíle a časovou zónu z uloženého plánu a vyžaduje zadat `PRESUNOUT` v terminálu. Vypíše počet položek v plánu, hotové a zbývající položky, právě vytvořené složky a galerie, aktuální cílovou cestu i potvrzené počty. Výchozí dávka má nejvýše 100 položek jedné galerie. Nastavení `batch_size` přijímá celá čísla od 1 do 100. Volba `--batch-size` hodnotu z konfigurace přepíše. Pokud API nepovolí dávkový přesun nebo nelze ověřit výsledek, CLI skončí s chybou.
 
 Výstup uvádí místní datum a čas s posunem vůči UTC. Na začátku a na konci příkazu se vypisuje absolutní cesta ke zvolenému konfiguračnímu souboru. Při startu `plan` a `apply` se zobrazí také zdrojová galerie a cílový kořen.
 
@@ -76,7 +92,7 @@ V Organizéru vyhledávejte podle titulku nebo klíčových slov. Dokumentace ne
 
 `apply` načte celý seznam položek zdrojové galerie při spuštění. Těsně před přesunem načte z API čerstvé údaje konkrétních položek dávky. Po přesunu ověří jejich přítomnost v cíli jako originály. Pokud SmugMug vrátí neúplný výsledek dávky, CLI ověří položky podle seznamu cílové galerie. Při nesouladu počtů nebo času poslední změny při čtení seznamu vypíše zjištěný rozdíl a čtení jednou zopakuje. [SmugMug Multi-get](https://api.smugmug.com/api/v2/doc/advanced/multi-get.html)
 
-Od odesílání dávky do ověření výsledku se každých 30 sekund vypisuje počet a procento ověřených přesunů za celý plán, aktuální rok a aktuální měsíc. Nastavení `progress_interval_seconds` přijímá kladný celý počet sekund. Počty zahrnují také přesuny potvrzené při opakovaném spuštění. Uplynulý čas se měří od potvrzení přesunu. Odhad zbývajícího času vychází od první ověřené dávky z průměrného tempa aktuálního běhu včetně přípravy a ověřování.
+Od odesílání dávky do ověření výsledku se každých 30 sekund vypisuje počet a procento ověřených přesunů za celý plán, aktuální rok a aktuální měsíc. Nastavení `progress_interval_seconds` přijímá kladný celý počet sekund. Počty zahrnují také přesuny potvrzené při opakovaném spuštění. Uplynulý čas se měří od potvrzení přesunu. Odhad do konce plánu zahrnuje všechny zbývající galerie a vychází od první ověřené dávky z průměrného tempa aktuálního běhu včetně přípravy a ověřování.
 
 První **Ctrl+C** zastaví práci po ověření aktuální dávky nebo právě založeného uzlu. Druhý **Ctrl+C** ukončí program okamžitě s kódem 130. Server přitom může ještě dokončit odeslaný požadavek. Ke zjištění skutečného výsledku spusťte stejný `apply` se stejným plánem a ponechte u něj soubor `.state.json`. CLI přesunuté snímky přeskočí. Pokud SmugMug přijal dávku asynchronně a její výsledek ještě není potvrzen, spusťte `apply` později. Stavové soubory a plán obsahují identifikátory soukromých galerií a snímků.
 

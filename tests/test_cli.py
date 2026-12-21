@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
 from unittest.mock import Mock, patch
@@ -20,7 +21,7 @@ from smugmug_monthly.api import Api, ApiError, authorize
 from smugmug_monthly.apply import apply_plan
 from smugmug_monthly.cli import main
 from smugmug_monthly.organizer import make_plan, photo_month
-from smugmug_monthly.storage import AppError, read_credentials, save_credentials, write_json
+from smugmug_monthly.storage import DEFAULT_BATCH_SIZE, AppError, read_credentials, save_credentials, write_json
 
 OWNER = "/api/v2/user/demo"
 ROOT = "/api/v2/node/Root"
@@ -210,7 +211,7 @@ class CliTests(unittest.TestCase):
         write_json(self.path, result)
         return result
 
-    def apply(self, size=50, confirm=lambda: True):
+    def apply(self, size=DEFAULT_BATCH_SIZE, confirm=lambda: True):
         lines = []
         result = apply_plan(self.api, self.path, size, confirm, lines.append)
         return result, "\n".join(lines)
@@ -243,6 +244,7 @@ class CliTests(unittest.TestCase):
         if os.environ.get("SMUGMUG_SHOW_FIXTURE_PLAN") == "1":
             print(output.getvalue(), end="")
         plan = json.loads(self.path.read_bytes())
+        self.assertEqual(datetime.fromisoformat(plan["created_at"]).tzinfo, UTC)
         self.assertEqual(list(plan["months"]), ["2024-06", "2024-07"])
         self.assertEqual({key["key"] for key in plan["skipped"]}, {"BoundaryA", "UnknownA", "VideoA"})
         video = next(item for item in plan["skipped"] if item["key"] == "VideoA")
@@ -336,7 +338,9 @@ class CliTests(unittest.TestCase):
         self.assertEqual(shlex.split(str(collision.exception).splitlines()[-1]), [str(configured)])
 
     def test_bulk_move_and_restart(self):
-        self.plan()
+        plan = self.plan()
+        del plan["created_at"]
+        write_json(self.path, plan)
         code, output = self.apply()
         self.assertEqual(code, 0)
         self.assertEqual([len(uris) for _, uris in self.fixture.moves], [2, 1])
@@ -349,7 +353,7 @@ class CliTests(unittest.TestCase):
         self.assertLess(output.index("Přesouvám"), output.index("Postup"))
         self.assertIn("uplynulo ", output)
         self.assertIn("odhad ", output)
-        self.assertIn("zbývá 0:00:00", output)
+        self.assertIn("do konce plánu 0:00:00", output)
         self.assertIn("celkem 3/3 (100.00%)", output)
         code, output = self.apply()
         self.assertEqual(code, 0)
@@ -358,28 +362,53 @@ class CliTests(unittest.TestCase):
         self.assertEqual(set(self.fixture.albums[SOURCE]), {"BoundaryA", "UnknownA", "VideoA"})
 
     def test_batch_size_and_progress(self):
-        self.fixture.albums[SOURCE] = {f"Photo{index:03d}": self.fixture.photo() for index in range(120)}
+        self.fixture.albums[SOURCE] = {f"Photo{index:03d}": self.fixture.photo() for index in range(220)}
         self.plan()
         self.fixture.calls.clear()
         code, output = self.apply()
         self.assertEqual(code, 0)
-        self.assertEqual([len(uris) for _, uris in self.fixture.moves], [50, 50, 20])
-        self.assertIn("dávka 2/3 · 50 položek", output)
-        self.assertIn("celkem 120/120 (100.00%) · rok 2024 120/120 (100.00%)", output)
+        self.assertEqual([len(uris) for _, uris in self.fixture.moves], [100, 100, 20])
+        self.assertIn("dávka 2/3 · 100 položek", output)
+        self.assertIn("celkem 220/220 (100.00%) · rok 2024 220/220 (100.00%)", output)
         self.assertEqual(output.count("Ověřuji umístění a soukromí zdroje a cíle 2024/2024-06."), 1)
         # The fixture returns two items per page. The source is paginated once at startup.
-        self.assertEqual(self.fixture.calls.count(("GET", SOURCE + "!images")), 60)
+        self.assertEqual(self.fixture.calls.count(("GET", SOURCE + "!images")), 110)
         source_batches = [path for method, path in self.fixture.calls
                           if method == "GET" and path.startswith(SOURCE + "/image/")]
-        self.assertEqual([len(path.rsplit("/", 1)[1].split(",")) for path in source_batches], [50, 50, 20])
+        self.assertEqual([len(path.rsplit("/", 1)[1].split(",")) for path in source_batches], [100, 100, 20])
         target = self.fixture.moves[0][0]
         self.assertEqual(sum(method == "GET" and path.startswith(target + "/image/")
                              for method, path in self.fixture.calls), 3)
         node_reads = [path for method, path in self.fixture.calls
                       if method == "GET" and path.startswith("/api/v2/node/") and "," in path]
-        self.assertEqual([len(path.rsplit("/", 1)[1].split(",")) for path in node_reads], [4])
+        self.assertEqual([len(path.rsplit("/", 1)[1].split(",")) for path in node_reads], [2, 4])
         self.assertEqual(self.fixture.calls.count(("GET", SOURCE + "," + target.rsplit("/", 1)[1])), 1)
         self.assertEqual(self.fixture.calls.count(("GET", target)), 5)
+
+    def test_apply_batch_size_configuration_and_cli_override(self):
+        config = self.directory / "config" / "credentials.toml"
+        keys = {"api_key": "test-key", "api_secret": "test-secret",
+                "access_token": "test-token", "access_token_secret": "test-token-secret"}
+        save_credentials(config, keys)
+        args = ["--config", str(config), "apply", "--plan", str(self.path)]
+        with patch("smugmug_monthly.cli.Api.from_credentials", return_value=self.api), \
+             patch("smugmug_monthly.cli.apply_plan", return_value=0) as apply, \
+             patch("smugmug_monthly.cli.emit"):
+            self.assertEqual(main(args), 0)
+            self.assertEqual(apply.call_args.args[2], 100)
+            with config.open("a", encoding="utf-8") as settings:
+                settings.write("batch_size = 80\n")
+            save_credentials(config, keys)
+            self.assertEqual(main(args), 0)
+            self.assertEqual(apply.call_args.args[2], 80)
+            self.assertEqual(main(args + ["--batch-size", "25"]), 0)
+            self.assertEqual(apply.call_args.args[2], 25)
+        settings = config.read_text()
+        for value in ("true", "0", "101"):
+            with self.subTest(value=value):
+                config.write_text(settings.replace("batch_size = 80", f"batch_size = {value}"))
+                with self.assertRaisesRegex(AppError, "batch_size"):
+                    read_credentials(config)
 
     def test_batch_reads_current_source_dates_after_confirmation(self):
         self.plan()

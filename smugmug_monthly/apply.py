@@ -235,9 +235,11 @@ def verify_account(api, plan):
         raise AppError("Přihlášený účet neodpovídá plánu.")
     source = api.album(plan["source"])
     validate_album(source, user["Uri"])
-    source_node = api.node(link(source, "Node"))
+    source_node_uri = link(source, "Node")
+    nodes = api.objects("Node", (source_node_uri, plan["target"]))
+    source_node = nodes[source_node_uri]
     validate_node(source_node, "Album", user["Uri"])
-    target = api.node(plan["target"])
+    target = nodes[plan["target"]]
     validate_node(target, "Folder", user["Uri"])
     account_root = link(user, "Node")
     for node, field in ((source_node, "source_path"), (target, "target_path")):
@@ -302,7 +304,7 @@ def execute(api, plan, journal, size, stop, stats, emit, confirm, progress):
     finally:
         stop.waiting_for_confirmation = False
     stop.check()
-    emit(f"Přesun potvrzen · zbývající dávky {progress.batches}.")
+    emit(f"Přesun potvrzen · zbývající dávky {progress.batches} · nejvýše {media_count(size)} na dávku.")
     progress.begin()
     journal.data["batch"] = None
     journal.save()

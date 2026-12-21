@@ -1,6 +1,6 @@
 import re
 from collections import Counter
-from datetime import datetime
+from datetime import UTC, datetime
 from urllib.parse import unquote, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
@@ -260,7 +260,7 @@ def make_plan(api, source_arg, target_arg, *, timezone_name=ZONE, emit=None):
     validate_node(target, "Folder", owner)
     validate_ancestry(api, target, root)
 
-    plan = {"version": 1, "zone": timezone_name, "account": owner, "source": source["Uri"],
+    plan = {"zone": timezone_name, "account": owner, "source": source["Uri"],
             "source_path": source_node["UrlPath"], "target": target["Uri"], "target_path": target["UrlPath"],
             "years": {}, "months": {}, "skipped": []}
     gallery_url = browser_url(source.get("WebUri")) or browser_url(source_node.get("WebUri"))
@@ -298,7 +298,7 @@ def make_plan(api, source_arg, target_arg, *, timezone_name=ZONE, emit=None):
             group["album"] = target_album(api, node, owner)["Uri"]
             if group["album"] == source["Uri"]:
                 raise AppError("Zdrojová galerie je zároveň cílem v plánu.")
-    return plan
+    return {"version": 1, "created_at": datetime.now(UTC).isoformat(timespec="seconds"), **plan}
 
 
 def validate_plan(plan):

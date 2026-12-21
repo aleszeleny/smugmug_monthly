@@ -82,12 +82,12 @@ class Progress:
                 elapsed = monotonic() - self.started_at
                 line += f" · uplynulo {timedelta(seconds=int(elapsed))}"
                 if self.batches_done == self.batches:
-                    line += " · zbývá 0:00:00"
+                    line += " · do konce plánu 0:00:00"
                 elif self.estimated_duration is None or self.estimated_duration <= elapsed:
-                    line += " · odhad zbývajícího času čeká na ověření dávky"
+                    line += " · odhad do konce plánu čeká na ověření dávky"
                 else:
                     remaining = ceil(self.estimated_duration - elapsed)
-                    line += f" · odhad zbývá {timedelta(seconds=remaining)}"
+                    line += f" · odhad do konce plánu {timedelta(seconds=remaining)}"
             self.emit(line)
 
     def report(self):
