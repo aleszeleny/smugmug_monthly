@@ -19,8 +19,10 @@ import requests
 
 from smugmug_monthly.api import Api, ApiError, authorize
 from smugmug_monthly.apply import apply_plan
-from smugmug_monthly.cli import main
+from smugmug_monthly.cli import confirm, main
+from smugmug_monthly.i18n import format_timestamp, localized
 from smugmug_monthly.organizer import make_plan, photo_month
+from smugmug_monthly.output import fraction
 from smugmug_monthly.storage import DEFAULT_BATCH_SIZE, AppError, read_credentials, save_credentials, write_json
 
 OWNER = "/api/v2/user/demo"
@@ -195,6 +197,11 @@ class SmugMugFixture:
 
 class CliTests(unittest.TestCase):
     def setUp(self):
+        test_locale = patch.dict(os.environ, {"LANG": "C.UTF-8", "LC_ALL": "", "LANGUAGE": "",
+                                              "LC_MESSAGES": "cs_CZ.UTF-8", "LC_TIME": "C",
+                                              "LC_DATE": "C", "LC_NUMERIC": "C"})
+        test_locale.start()
+        self.addCleanup(test_locale.stop)
         self.workspace = tempfile.TemporaryDirectory()
         self.addCleanup(self.workspace.cleanup)
         self.directory = Path(self.workspace.name)
@@ -298,9 +305,59 @@ class CliTests(unittest.TestCase):
              contextlib.redirect_stderr(io.StringIO()) as error:
             code = main(["--config", str(config), "plan"])
         self.assertEqual(code, 1)
-        self.assertIn(f"Start plan · konfigurace {config}", output.getvalue())
-        self.assertIn(f"Konec plan · konfigurace {config}", output.getvalue())
-        self.assertIn("Chybí autorizace SmugMug", error.getvalue())
+        self.assertIn(f"Start plan · configuration {config}", output.getvalue())
+        self.assertIn(f"End plan · configuration {config}", output.getvalue())
+        self.assertIn("SmugMug authorization is missing", error.getvalue())
+
+    def test_language_from_environment_config_and_cli(self):
+        config = self.directory / "config" / "credentials.toml"
+        config.parent.mkdir(mode=0o700)
+        config.touch(mode=0o600)
+        args = ["--config", str(config), "--help"]
+        with patch.dict(os.environ, {"LANG": "en_US.UTF-8", "LC_MESSAGES": ""}):
+            with contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit) as exit:
+                main(args)
+            self.assertEqual(exit.exception.code, 0)
+            self.assertIn("Sort photos and videos", output.getvalue())
+            config.write_text('language = "cs"\n')
+            with contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit):
+                main(args)
+            self.assertIn("použití:", output.getvalue())
+            self.assertIn("Třídění fotek a videí", output.getvalue())
+            with contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit):
+                main(["--language", "en", *args])
+            self.assertIn("Sort photos and videos", output.getvalue())
+
+    def test_english_plan_output_keeps_stored_reasons_stable(self):
+        with patch("smugmug_monthly.cli.credentials", return_value={}), \
+             patch("smugmug_monthly.cli.Api.from_credentials", return_value=self.api), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            result = main(["--language", "en", "--source", "Source", "--target", "Android",
+                           "--output", str(self.path)])
+        self.assertEqual(result, 0)
+        self.assertIn("Skipped VideoA · capture date missing", output.getvalue())
+        self.assertIn("2 items", output.getvalue())
+        skipped = {item["key"]: item["reason"] for item in json.loads(self.path.read_bytes())["skipped"]}
+        self.assertEqual(skipped["VideoA"], "chybí datum pořízení")
+        with patch("smugmug_monthly.cli.credentials", return_value={}), \
+             patch("smugmug_monthly.cli.Api.from_credentials", return_value=self.api), \
+             patch("smugmug_monthly.cli.confirm", return_value=True), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            result = main(["--language", "en", "apply", "--plan", str(self.path)])
+        self.assertEqual(result, 0)
+        self.assertIn("Moving to /Android-Ales/2024/2024-06 · batch 1/1", output.getvalue())
+        self.assertIn("Moved 3 · previously completed 0", output.getvalue())
+        with localized({"language": "en"}), patch("sys.stdin.isatty", return_value=True), \
+             patch("builtins.input", return_value="MOVE") as prompt:
+            self.assertTrue(confirm())
+        self.assertIn("Type MOVE", prompt.call_args.args[0])
+
+    def test_date_time_and_numeric_locale_overrides(self):
+        moment = datetime(2026, 7, 15, 17, 8, 9, tzinfo=UTC)
+        settings = {"lc_date": "cs_CZ.UTF-8", "lc_time": "C", "lc_numeric": "cs_CZ.UTF-8"}
+        with patch.dict(os.environ, {"LC_ALL": "C"}), localized(settings):
+            self.assertEqual(format_timestamp(moment), "15.7.2026 17:08:09 +0000")
+            self.assertEqual(fraction(1, 4), "1/4 (25,00%)")
 
     def test_configured_plan_path_is_shared_by_plan_and_apply(self):
         config = self.directory / "config" / "credentials.toml"

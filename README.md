@@ -47,11 +47,42 @@ timezone = "Europe/Prague"
 # Interval výpisu průběhu v sekundách a maximální počet položek jedné dávky
 progress_interval_seconds = 30
 batch_size = 100
+
+# Volitelná přepsání jazyka a formátů terminálu
+# language = "cs"
+# lc_date = "cs_CZ.UTF-8"
+# lc_time = "en_GB.UTF-8"
+# lc_numeric = "cs_CZ.UTF-8"
 ```
 
 Spusťte `smugmug-monthly authorize`. CLI otevře prohlížeč. Na stránce SmugMugu se případně přihlaste heslem a kódem z Google Authenticatoru a schvalte přístup **Full / Modify**. SmugMug pak zobrazí samostatný šestimístný kód OAuth. Ten zadejte do terminálu se skrytým vstupem. CLI ověří účet a uloží přístupový token a jeho secret. SmugMug uvádí, že token je platný až do odvolání. [Lokální OAuth 1.0a](https://api.smugmug.com/api/v2/doc/tutorial/authorization.html) · [MFA se SmugMugem](https://www.smugmughelp.com/hc/en-us/articles/19399691642132-Use-multi-factor-authentication-for-my-account)
 
 Cestu k souboru lze změnit globálním přepínačem `--config` před příkazem. Adresář musí mít práva `0700` a soubor `0600`. Alternativně lze předat hodnoty z prostředí jako `SMUGMUG_API_KEY`, `SMUGMUG_API_SECRET`, `SMUGMUG_ACCESS_TOKEN` a `SMUGMUG_ACCESS_TOKEN_SECRET`. Hodnoty z prostředí mají přednost. Soubor s názvem `credentials.toml` pokrývá pravidlo v `.gitignore`.
+
+## Jazyk a místní formáty
+
+CLI má český (`cs`) a anglický (`en`) výstup včetně nápovědy, chyb a potvrzení přesunu. Jazyk lze zvolit pro jeden běh volbou `--language` nebo trvale nastavením `language` v konfiguraci. Jinak se jazyk vybírá podle `LC_ALL`, `LC_MESSAGES` a `LANG`. Seznam `LANGUAGE` má přednost, pokud je vybrané locale jiné než `C` nebo `POSIX`. Pro ostatní jazyky se použije angličtina.
+
+Čas v terminálu se formátuje podle `LC_TIME` a desetinný oddělovač podle `LC_NUMERIC`. Vlastní proměnná aplikace `LC_DATE` umožňuje nastavit datum zvlášť. `LC_ALL` přepisuje jednotlivé proměnné a `LANG` slouží jako výchozí. V konfiguraci lze jednotlivé kategorie přepsat přes `lc_date`, `lc_time` a `lc_numeric`. Pro český formát funguje základní zobrazení i bez nainstalovaného českého locale. Tyto volby platí pro terminál. Strojově čitelný formát plánu a časová zóna pro třídění médií se nemění.
+
+```bash
+smugmug-monthly --language en apply --help
+```
+
+Překlady používají Python `gettext`. Zdrojové texty jsou česky a anglické překlady jsou v `smugmug_monthly/locale/en/LC_MESSAGES/smugmug_monthly.po`. Český katalog doplňuje skloňování počtů a vestavěné hlášky `argparse`. Po změně zdrojových textů aktualizujte anglický katalog a po úpravě překladů znovu sestavte oba soubory `.mo`. Balíček je obsahuje, takže při běžné instalaci stačí Python.
+
+```bash
+catalog_dir=smugmug_monthly/locale
+template=$(mktemp)
+xgettext --language=Python --from-code=UTF-8 --keyword=tr --keyword=N_ \
+  --keyword=ngettext:1,2 -o "$template" smugmug_monthly/*.py
+msgmerge --update --backup=none "$catalog_dir/en/LC_MESSAGES/smugmug_monthly.po" "$template"
+rm "$template"
+for lang in cs en; do
+  catalog="$catalog_dir/$lang/LC_MESSAGES/smugmug_monthly"
+  msgfmt --check-format -o "$catalog.mo" "$catalog.po"
+done
+```
 
 ## Plán a přesun
 
@@ -82,7 +113,7 @@ smugmug-monthly apply
 
 U plánu uloženého přes `--output android-plan.json` použijte `smugmug-monthly apply --plan android-plan.json`.
 
-`apply` používá zdroj, cíle a časovou zónu z uloženého plánu a vyžaduje zadat `PRESUNOUT` v terminálu. Vypíše počet položek v plánu, hotové a zbývající položky, právě vytvořené složky a galerie, aktuální cílovou cestu i potvrzené počty. Výchozí dávka má nejvýše 100 položek jedné galerie. Nastavení `batch_size` přijímá celá čísla od 1 do 100. Volba `--batch-size` hodnotu z konfigurace přepíše. Pokud API nepovolí dávkový přesun nebo nelze ověřit výsledek, CLI skončí s chybou.
+`apply` používá zdroj, cíle a časovou zónu z uloženého plánu. Přesun vyžaduje potvrzení v terminálu slovem `PRESUNOUT` v češtině nebo `MOVE` v angličtině. Vypíše počet položek v plánu, hotové a zbývající položky, právě vytvořené složky a galerie, aktuální cílovou cestu i potvrzené počty. Výchozí dávka má nejvýše 100 položek jedné galerie. Nastavení `batch_size` přijímá celá čísla od 1 do 100. Volba `--batch-size` hodnotu z konfigurace přepíše. Pokud API nepovolí dávkový přesun nebo nelze ověřit výsledek, CLI skončí s chybou.
 
 Výstup uvádí místní datum a čas s posunem vůči UTC. Na začátku a na konci příkazu se vypisuje absolutní cesta ke zvolenému konfiguračnímu souboru. Při startu `plan` a `apply` se zobrazí také zdrojová galerie a cílový kořen.
 

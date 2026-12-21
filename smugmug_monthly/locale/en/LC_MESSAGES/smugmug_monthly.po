@@ -1,0 +1,610 @@
+# SmugMug Monthly messages (en).
+msgid ""
+msgstr ""
+"Project-Id-Version: smugmug-monthly 0.1.0\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, python-brace-format
+msgid " Konfigurace {config}"
+msgstr " Configuration {config}"
+
+msgid " · do konce plánu 0:00:00"
+msgstr " · time remaining for the plan 0:00:00"
+
+#, python-brace-format
+msgid " · odhad do konce plánu {remaining}"
+msgstr " · estimated time remaining for the plan {remaining}"
+
+msgid " · odhad do konce plánu čeká na ověření dávky"
+msgstr " · plan ETA pending batch verification"
+
+#, python-brace-format
+msgid " · uplynulo {elapsed}"
+msgstr " · elapsed {elapsed}"
+
+#, python-brace-format
+msgid " · zbývá {remaining}"
+msgstr " · remaining {remaining}"
+
+msgid "API nevrátilo identitu přihlášeného účtu."
+msgstr "The API did not return the identity of the signed-in account."
+
+msgid "API vrátilo neplatný nebo opakovaný identifikátor snímku."
+msgstr "The API returned an invalid or duplicate image ID."
+
+msgid "Adresář s přihlašovacími údaji musí patřit aktuálnímu uživateli a mít práva 0700."
+msgstr "The credentials directory must belong to the current user and have permissions 0700."
+
+msgid "Autorizace OAuth selhala. Spusťte authorize znovu."
+msgstr "OAuth authorization failed. Run authorize again."
+
+msgid "Autorizace účtu SmugMug byla ověřena a bezpečně uložena."
+msgstr "The SmugMug account was verified and its authorization was saved securely."
+
+msgid "Cesta zasahuje do chráněné struktury Automatic iOS Uploads."
+msgstr "The path enters the protected Automatic iOS Uploads hierarchy."
+
+msgid "Cestu URL nelze jednoznačně najít. Použijte AlbumKey zdroje nebo NodeID cíle."
+msgstr "The URL path could not be resolved unambiguously. Use the source AlbumKey or destination NodeID."
+
+msgid "Chyba: nelze číst nebo uložit místní soubor. Zkontrolujte cestu a práva."
+msgstr "Error: could not read or save a local file. Check its path and permissions."
+
+msgid "Chyba: neočekávaný formát plánu, konfigurace nebo odpovědi SmugMug."
+msgstr "Error: unexpected format in the plan, configuration, or SmugMug response."
+
+#, python-brace-format
+msgid "Chyba: {error}"
+msgstr "Error: {error}"
+
+msgid "Chyba: časová zóna nebyla nalezena. Zkontrolujte název IANA (např. Europe/Prague) a data tzdata."
+msgstr "Error: time zone not found. Check the IANA name (for example Europe/Prague) and tzdata."
+
+msgid "Chybný formát TOML v souboru s přihlašovacími údaji."
+msgstr "Invalid TOML in the credentials file."
+
+msgid "Chybí API klíč nebo secret. Nastavte je podle README."
+msgstr "The API key or secret is missing. Set them as described in the README."
+
+msgid "Chybí autorizace SmugMug. Spusťte smugmug-monthly authorize."
+msgstr "SmugMug authorization is missing. Run smugmug-monthly authorize."
+
+msgid "Chybí requests-oauthlib. Nainstalujte CLI podle README."
+msgstr "requests-oauthlib is missing. Install the CLI as described in the README."
+
+#, python-brace-format
+msgid "Cíl {path} byl odstraněn, přesunut nebo nahrazen."
+msgstr "Destination {path} was deleted, moved, or replaced."
+
+#, python-brace-format
+msgid "Cíl {path} vznikl po sestavení plánu. Vytvořte nový plán."
+msgstr "Destination {path} appeared after the plan was created. Create a new plan."
+
+#, python-brace-format
+msgid "Cíl {path} změnil rodiče."
+msgstr "Destination {path} has a different parent."
+
+msgid "Cílová galerie neodpovídá plánu."
+msgstr "The destination gallery does not match the plan."
+
+#, python-brace-format
+msgid "Cílová položka {key} neodpovídá původnímu snímku v plánu."
+msgstr "Destination item {key} does not match the original image in the plan."
+
+msgid "Cílový kořen změnil cestu."
+msgstr "The destination root path has changed."
+
+msgid "Cílový uzel neodpovídá očekávané cestě."
+msgstr "The destination node does not match the expected path."
+
+msgid "Duplicitní odkazy pro dávkové čtení SmugMugu."
+msgstr "Duplicate links for a SmugMug bulk read."
+
+#, python-brace-format
+msgid "Dávka {number}/{batches} pro {month} byla ověřena jen zčásti. Spusťte apply znovu."
+msgstr "Only part of batch {number}/{batches} for {month} was verified. Run apply again."
+
+msgid "Galerie neodpovídá cílovému uzlu."
+msgstr "The gallery does not match the destination node."
+
+#, python-brace-format
+msgid "Galerie {month} neodpovídá plánu."
+msgstr "Gallery {month} does not match the plan."
+
+msgid "Hodnota language musí být cs nebo en."
+msgstr "The language value must be cs or en."
+
+#, python-brace-format
+msgid "Hodnota {BATCH_SIZE_FIELD} musí být celé číslo od 1 do {MAX_BATCH_SIZE}."
+msgstr "{BATCH_SIZE_FIELD} must be an integer from 1 to {MAX_BATCH_SIZE}."
+
+#, python-brace-format
+msgid "Hodnota {PROGRESS_FIELD} musí být kladný celý počet sekund."
+msgstr "{PROGRESS_FIELD} must be a positive whole number of seconds."
+
+#, python-brace-format
+msgid "Hodnota {key} v konfiguraci musí být text."
+msgstr "Configuration value {key} must be a string."
+
+#, python-brace-format
+msgid "Hodnota {key} v konfiguraci nesmí být prázdná."
+msgstr "Configuration value {key} cannot be empty."
+
+msgid "Jako cílový kořen zvolte soukromou složku uvnitř účtu."
+msgstr "Select a private folder within the account as the destination root."
+
+#, python-brace-format
+msgid "Již v cíli {previous} · k provedení {remaining}"
+msgstr "Already at destination {previous} · remaining {remaining}"
+
+#, python-brace-format
+msgid "K přesunu podle plánu {count} · přeskočeno při plánování {skipped}"
+msgstr "Planned moves {count} · skipped during planning {skipped}"
+
+msgid "Konec apply · vynucené ukončení. Rozpracovanou operaci ověří další apply."
+msgstr "End apply · forced exit. The next apply will verify the operation in progress."
+
+#, python-brace-format
+msgid "Konec {command} · konfigurace {config}"
+msgstr "End {command} · configuration {config}"
+
+msgid "Kontroluji existující cílové složky a galerie podle plánu."
+msgstr "Checking existing destination folders and galleries against the plan."
+
+msgid "Místní soubor se nepodařilo bezpečně uložit."
+msgstr "Could not save the local file securely."
+
+#, python-brace-format
+msgid "Načteno {loaded} položek · ověřuji, že se zdrojová galerie během čtení nezměnila."
+msgstr "Read {loaded} items · checking whether the source gallery changed during the read."
+
+#, python-brace-format
+msgid "Načítám seznam položek · {label}."
+msgstr "Reading items · {label}."
+
+#, python-brace-format
+msgid "Načítám stránku {page} zdrojové galerie · dosud {loaded}/{ImageCount} položek"
+msgstr "Reading source gallery page {page} · {loaded}/{ImageCount} items loaded"
+
+#, python-brace-format
+msgid "Nelze ověřit dávkový přesun přes OPTIONS ({error}). Účet se v tomto kroku nemění."
+msgstr "Could not verify bulk move support with OPTIONS ({error}). This step makes no changes to the account."
+
+msgid "Neplatná cílová galerie v plánu."
+msgstr "Invalid destination gallery in the plan."
+
+msgid "Neplatná nebo nepodporovaná hlavička plánu."
+msgstr "Invalid or unsupported plan header."
+
+msgid "Neplatná přeskočená položka v plánu."
+msgstr "Invalid skipped item in the plan."
+
+msgid "Neplatná roční složka v plánu."
+msgstr "Invalid year folder in the plan."
+
+msgid "Neplatné odkazy pro dávkové čtení SmugMugu."
+msgstr "Invalid links for a SmugMug bulk read."
+
+msgid "Neplatný cílový uzel v souboru průběhu."
+msgstr "Invalid destination node in the state file."
+
+msgid "Neplatný měsíc v plánu."
+msgstr "Invalid month in the plan."
+
+msgid "Neplatný nebo duplicitní snímek v plánu."
+msgstr "Invalid or duplicate image in the plan."
+
+msgid "Neplatný odkaz API v2."
+msgstr "Invalid API v2 link."
+
+msgid "Neplatný odkaz v odpovědi SmugMug."
+msgstr "Invalid link in the SmugMug response."
+
+msgid "Neplatný seznam roků v plánu."
+msgstr "Invalid list of years in the plan."
+
+msgid "Nepodařilo se ověřit umístění uzlu v účtu."
+msgstr "Could not verify the node's location within the account."
+
+#, python-brace-format
+msgid "Nepotvrzený cíl {path} obsahuje položky. Zkontrolujte jej a vytvořte nový plán."
+msgstr "Unconfirmed destination {path} contains items. Check it and create a new plan."
+
+#, python-brace-format
+msgid "Nesouhlasí počty položek galerie · před čtením {before} · načteno {loaded} · po čtení {after}."
+msgstr "Gallery item counts differ · before reading {before} · loaded {loaded} · after reading {after}."
+
+msgid "OPTIONS nepotvrdil POST s parametrem MoveUris. Přesun byl zastaven."
+msgstr "OPTIONS did not confirm POST with the MoveUris parameter. The move was stopped."
+
+msgid "Odkaz na metadata neodpovídá snímku."
+msgstr "The metadata link does not match the image."
+
+msgid "Odkaz na snímky neodpovídá ověřované galerii."
+msgstr "The image list link does not match the gallery being verified."
+
+msgid "Otevřete v prohlížeči tento jednorázový autorizační odkaz.\n"
+msgstr "Open this one-time authorization link in your browser.\n"
+
+#, python-brace-format
+msgid "Ověřeno založení {path} z předchozího běhu"
+msgstr "Verified creation of {path} from the previous run"
+
+msgid "Ověřovací kód OAuth musí mít šest číslic."
+msgstr "The OAuth verification code must contain six digits."
+
+#, python-brace-format
+msgid "Ověřuji cílovou galerii {year}/{month}."
+msgstr "Verifying destination gallery {year}/{month}."
+
+#, python-brace-format
+msgid "Ověřuji cílovou složku {year}."
+msgstr "Verifying destination folder {year}."
+
+#, python-brace-format
+msgid "Ověřuji datum úpravy v metadatech položky {key}."
+msgstr "Checking the modification date in metadata for item {key}."
+
+#, python-brace-format
+msgid "Ověřuji podporu dávkového přesunu do galerie {path}."
+msgstr "Verifying bulk move support for gallery {path}."
+
+#, python-brace-format
+msgid "Ověřuji položky dávky přímo v cílové galerii {month}."
+msgstr "Verifying batch items directly in destination gallery {month}."
+
+msgid "Ověřuji přihlášený účet, umístění a soukromí zdrojové galerie a cílové složky."
+msgstr "Verifying the signed-in account and the location and privacy of the source gallery and destination folder."
+
+#, python-brace-format
+msgid "Ověřuji umístění a soukromí zdroje a cíle {path}."
+msgstr "Verifying the location and privacy of the source and destination {path}."
+
+#, python-brace-format
+msgid "Ověřuji výsledek přesunu do galerie {path} · dávka {number}/{batches}."
+msgstr "Verifying the move to gallery {path} · batch {number}/{batches}."
+
+#, python-brace-format
+msgid "Ověřuji založení cíle {path}."
+msgstr "Verifying creation of destination {path}."
+
+#, python-brace-format
+msgid "Ověřuji {count} dávky přímo ve zdrojové galerii."
+msgstr "Verifying {count} in the batch directly in the source gallery."
+
+msgid "Ověřuji účet SmugMug."
+msgstr "Verifying the SmugMug account."
+
+msgid "Očekává se soukromá galerie přihlášeného účtu."
+msgstr "Expected a private gallery belonging to the signed-in account."
+
+#, python-brace-format
+msgid "Očekává se soukromý uzel typu {kind} přihlášeného účtu."
+msgstr "Expected a private {kind} node belonging to the signed-in account."
+
+msgid "PRESUNOUT"
+msgstr "MOVE"
+
+#, python-brace-format
+msgid "Plán uložen do {output}"
+msgstr "Plan saved to {output}"
+
+msgid "Pod složkou se nacházejí nejednoznačné cíle."
+msgstr "The folder contains ambiguous destinations."
+
+#, python-brace-format
+msgid "Postup · celkem {total} · rok {year} {year_progress} · měsíc {month} {month_progress}"
+msgstr "Progress · total {total} · year {year} {year_progress} · month {month} {month_progress}"
+
+msgid "Potvrzení přesunu vyžaduje interaktivní terminál."
+msgstr "Confirming a move requires an interactive terminal."
+
+msgid "Pro autorizaci je potřeba terminál se skrytým vstupem."
+msgstr "Authorization requires a terminal that can hide input."
+
+#, python-brace-format
+msgid "Pro spuštění přesunu napište {keyword}: "
+msgstr "Type {keyword} to start the move: "
+
+#, python-brace-format
+msgid "Prověřuji existující cílové složky a galerie pro {months} měsíců."
+msgstr "Checking existing destination folders and galleries for {months} months."
+
+#, python-brace-format
+msgid "Přeskočeno {key}"
+msgstr "Skipped {key}"
+
+#, python-brace-format
+msgid "Přesouvám {target}/{path} · dávka {number}/{batches} · {count}"
+msgstr "Moving to {target}/{path} · batch {number}/{batches} · {count}"
+
+msgid "Přesun nebyl potvrzen."
+msgstr "The move was not confirmed."
+
+#, python-brace-format
+msgid "Přesun potvrzen · zbývající dávky {batches} · nejvýše {size} na dávku."
+msgstr "Move confirmed · remaining batches {batches} · up to {size} per batch."
+
+msgid "Přesun zastaven na žádost uživatele."
+msgstr "Move stopped at the user's request."
+
+#, python-brace-format
+msgid "Přesun zastaven. Ověření rozpracované operace skončilo chybou. {error}"
+msgstr "Move stopped. Verification of the operation in progress failed. {error}"
+
+#, python-brace-format
+msgid "Přesunuto {moved} · dříve dokončeno {previous} · přeskočeno {skipped} · chybné nebo neověřené {failed} · zbývá {remaining}"
+msgstr "Moved {moved} · previously completed {previous} · skipped {skipped} · failed or unverified {failed} · remaining {remaining}"
+
+msgid "Přihlaste se na stránce SmugMug a schvalte přístup Full / Modify."
+msgstr "Sign in to SmugMug and approve Full / Modify access."
+
+msgid "Přihlášený účet neodpovídá plánu."
+msgstr "The signed-in account does not match the plan."
+
+#, python-brace-format
+msgid "Připravuji cílovou složku a galerii {path}."
+msgstr "Preparing destination folder and gallery {path}."
+
+msgid "Příkaz přerušen."
+msgstr "Command interrupted."
+
+msgid "Rozpracovaná dávka neodpovídá cíli v plánu."
+msgstr "The batch in progress does not match the destination in the plan."
+
+msgid "SmugMug nevrátil platnou dávkovou odpověď."
+msgstr "SmugMug did not return a valid bulk response."
+
+msgid "SmugMug nevrátil platný seznam položek dávky."
+msgstr "SmugMug did not return a valid list of batch items."
+
+#, python-brace-format
+msgid "SmugMug nevrátil použitelnou odpověď · další pokus za {delay} s."
+msgstr "SmugMug returned no usable response · retrying in {delay} s."
+
+msgid "SmugMug nevrátil přesně požadované objekty."
+msgstr "SmugMug did not return exactly the requested objects."
+
+msgid "SmugMug nevrátil všechny požadované položky dávky."
+msgstr "SmugMug did not return every requested batch item."
+
+msgid "SmugMug nevrátil čas poslední změny galerie."
+msgstr "SmugMug did not return the time the gallery was last changed."
+
+msgid "SmugMug přijal předchozí dávku asynchronně. Zatím není celá ověřena, spusťte apply později."
+msgstr "SmugMug accepted the previous batch asynchronously. It has not been fully verified yet. Run apply again later."
+
+msgid "SmugMug vrátil neplatnou nebo opakovanou položku dávky."
+msgstr "SmugMug returned an invalid or duplicate batch item."
+
+msgid "SmugMug vrátil neplatnou stránku."
+msgstr "SmugMug returned an invalid page."
+
+msgid "SmugMug vrátil neplatný odkaz na další stránku."
+msgstr "SmugMug returned an invalid link to the next page."
+
+msgid "SmugMug vrátil odkaz mimo api.smugmug.com."
+msgstr "SmugMug returned a link outside api.smugmug.com."
+
+msgid "SmugMug vrátil odlišný čas poslední změny galerie před čtením a po něm."
+msgstr "SmugMug returned different gallery modification times before and after the read."
+
+#, python-brace-format
+msgid "SmugMug {method} selhal ({detail})."
+msgstr "SmugMug {method} failed ({detail})."
+
+#, python-brace-format
+msgid "Snímek {key} je v obou galeriích nebo chybí v obou. Ověřte jeho umístění."
+msgstr "Image {key} is in both galleries or missing from both. Check its location."
+
+#, python-brace-format
+msgid "Snímek {key} už neodpovídá plánu."
+msgstr "Image {key} no longer matches the plan."
+
+msgid "Soubor průběhu obsahuje cíle mimo plán."
+msgstr "The state file contains destinations outside the plan."
+
+msgid "Soubor průběhu patří k jinému plánu."
+msgstr "The state file belongs to a different plan."
+
+msgid "Soubor s přihlašovacími údaji musí patřit aktuálnímu uživateli a mít práva 0600."
+msgstr "The credentials file must belong to the current user and have permissions 0600."
+
+#, python-brace-format
+msgid "Start {command} · konfigurace {config}"
+msgstr "Start {command} · configuration {config}"
+
+msgid "Tento plán se už zpracovává."
+msgstr "This plan is already being processed."
+
+msgid "Třídění fotek a videí podle měsíce pořízení"
+msgstr "Sort photos and videos by capture month"
+
+msgid "URL nebo AlbumKey zdrojové galerie (přepíše konfiguraci)"
+msgstr "source gallery URL or AlbumKey (overrides the configuration)"
+
+msgid "URL nebo NodeID soukromé cílové složky (přepíše konfiguraci)"
+msgstr "private destination folder URL or NodeID (overrides the configuration)"
+
+msgid "URL nepatří přihlášenému účtu SmugMug."
+msgstr "The URL does not belong to the signed-in SmugMug account."
+
+msgid "Vyhledávám cílovou kořenovou složku a ověřuji její umístění a soukromí."
+msgstr "Finding the destination root folder and verifying its location and privacy."
+
+msgid "Vyhledávám zdrojovou galerii a ověřuji její umístění a soukromí."
+msgstr "Finding the source gallery and verifying its location and privacy."
+
+#, python-brace-format
+msgid "Výsledek dávky ještě není potvrzen · další kontrola za {delay} s."
+msgstr "The batch result is still unconfirmed · checking again in {delay} s."
+
+#, python-brace-format
+msgid "Výstupní plán už existuje. Pro jiný soubor použijte --output.\n{quoted_path}"
+msgstr "The output plan already exists. Use --output to choose another file.\n{quoted_path}"
+
+msgid "Zadejte URL SmugMug přes HTTPS nebo příslušné ID."
+msgstr "Enter an HTTPS SmugMug URL or the corresponding ID."
+
+msgid "Zadejte source a target v konfiguraci nebo přes --source a --target."
+msgstr "Set source and target in the configuration or use --source and --target."
+
+#, python-brace-format
+msgid "Zakládám {label} {path}."
+msgstr "Creating {label} {path}."
+
+#, python-brace-format
+msgid "Založena {label} {path}"
+msgstr "Created {label} {path}"
+
+#, python-brace-format
+msgid "Založení cíle {path} se nepodařilo ověřit."
+msgstr "Could not verify creation of destination {path}."
+
+msgid "Zastavení vyžádáno. Dokončuji ověření rozpracované operace."
+msgstr "Stop requested. Finishing verification of the operation in progress."
+
+msgid "Zdroj nebo cílový kořen změnil cestu."
+msgstr "The source or destination root path has changed."
+
+msgid "Zdrojová galerie je zároveň cílem v plánu."
+msgstr "The source gallery is also a destination in the plan."
+
+msgid "Zdrojová galerie změnila cestu."
+msgstr "The source gallery path has changed."
+
+msgid "Zdrojová galerie změnila svůj uzel."
+msgstr "The source gallery has a different node."
+
+#, python-brace-format
+msgid "Zdrojová galerie {source} · cílový kořen {target}"
+msgstr "Source gallery {source} · destination root {target}"
+
+msgid "Zdrojové položky už neodpovídají plánu. Spusťte stejný plán znovu."
+msgstr "The source items no longer match the plan. Run the same plan again."
+
+msgid "Zjišťuji počet položek ve zdrojové galerii."
+msgstr "Getting the item count for the source gallery."
+
+msgid "Zjišťuji, zda SmugMug podporuje dávkový přesun."
+msgstr "Checking whether SmugMug supports bulk moves."
+
+#, python-brace-format
+msgid "Záznam cíle {month} nemá odpovídající roční složku."
+msgstr "Destination entry {month} has no matching year folder."
+
+msgid "bez ověřitelné odpovědi"
+msgstr "no verifiable response"
+
+msgid "cesta k místní konfiguraci"
+msgstr "path to local configuration"
+
+msgid "chybí datum pořízení"
+msgstr "capture date missing"
+
+#, python-brace-format
+msgid "cílová galerie {month}"
+msgstr "destination gallery {month}"
+
+msgid "datum úpravy nesouhlasí s časem v názvu souboru"
+msgstr "the modification date does not match the time in the filename"
+
+msgid "galerie"
+msgstr "gallery"
+
+msgid "galerii"
+msgstr "gallery"
+
+msgid "jazyk výstupu (přepíše konfiguraci)"
+msgstr "output language (overrides the configuration)"
+
+msgid "místní autorizace SmugMug"
+msgstr "authorize SmugMug locally"
+
+msgid "nahráno"
+msgstr "uploaded"
+
+msgid "nejasný typ média nebo probíhá zpracování"
+msgstr "media type is unclear or processing is in progress"
+
+msgid "neplatné datum pořízení"
+msgstr "invalid capture date"
+
+msgid "neplatné datum úpravy"
+msgstr "invalid modification date"
+
+msgid "neplatný formát data a času pořízení"
+msgstr "invalid capture date and time format"
+
+msgid "otevřít"
+msgstr "open"
+
+msgid "pořízeno"
+msgstr "captured"
+
+msgid "složka"
+msgstr "folder"
+
+msgid "složku"
+msgstr "folder"
+
+msgid "soubor"
+msgstr "file"
+
+msgid "spuštění schváleného plánu"
+msgstr "run an approved plan"
+
+msgid "titulek"
+msgstr "title"
+
+#, python-brace-format
+msgid "velikost dávky (přepíše batch_size z konfigurace, výchozí {DEFAULT_BATCH_SIZE})"
+msgstr "batch size (overrides batch_size from the configuration, default {DEFAULT_BATCH_SIZE})"
+
+#, python-brace-format
+msgid "velikost dávky musí být od 1 do {MAX_BATCH_SIZE}"
+msgstr "batch size must be from 1 to {MAX_BATCH_SIZE}"
+
+msgid "virtuální kopie nebo položka bez povolení k přesunu"
+msgstr "virtual copy or item cannot be moved"
+
+msgid "vstupní plán (přepíše plan_path z konfigurace)"
+msgstr "input plan (overrides plan_path from the configuration)"
+
+msgid "výstupní soubor (přepíše plan_path z konfigurace)"
+msgstr "output file (overrides plan_path from the configuration)"
+
+msgid "zdrojová galerie"
+msgstr "source gallery"
+
+#, python-brace-format
+msgid "{label}. Opakuji čtení. {error}"
+msgstr "{label}. Retrying the read. {error}"
+
+#, python-brace-format
+msgid "Časová zóna plánu {zone}"
+msgstr "Plan time zone {zone}"
+
+#, python-brace-format
+msgid "Časová zóna pro určení měsíce {timezone_name}"
+msgstr "Time zone used to determine the month {timezone_name}"
+
+#, python-brace-format
+msgid "Čekám podle limitu SmugMugu · další požadavek za {delay} s."
+msgstr "Waiting for the SmugMug rate limit · next request in {delay} s."
+
+msgid "čtecí plán přesunu"
+msgstr "prepare a read-only move plan"
+
+msgid "Šestimístný kód OAuth od SmugMugu: "
+msgstr "Six-digit OAuth code from SmugMug: "
+
+#, python-brace-format
+msgid "{count} položka"
+msgid_plural "{count} položek"
+msgstr[0] "{count} item"
+msgstr[1] "{count} items"

@@ -1,0 +1,88 @@
+# SmugMug Monthly messages (cs).
+msgid ""
+msgstr ""
+"Project-Id-Version: smugmug-monthly 0.1.0\n"
+"Language: cs\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;\n"
+
+msgid " (default: %(default)s)"
+msgstr " (výchozí: %(default)s)"
+
+msgid "%(heading)s:"
+msgstr "%(heading)s:"
+
+msgid "%(prog)s: error: %(message)s\n"
+msgstr "%(prog)s: chyba: %(message)s\n"
+
+msgid "ambiguous option: %(option)s could match %(matches)s"
+msgstr "nejednoznačná volba: %(option)s může odpovídat %(matches)s"
+
+msgid "argument %(argument_name)s: %(message)s"
+msgstr "argument %(argument_name)s: %(message)s"
+
+msgid "can't open '%(filename)s': %(error)s"
+msgstr "soubor '%(filename)s' nelze otevřít: %(error)s"
+
+msgid "expected at least one argument"
+msgstr "očekává se alespoň jeden argument"
+
+msgid "expected at most one argument"
+msgstr "očekává se nejvýše jeden argument"
+
+msgid "expected one argument"
+msgstr "očekává se jeden argument"
+
+msgid "ignored explicit argument %r"
+msgstr "přebytečný argument %r"
+
+msgid "invalid %(type)s value: %(value)r"
+msgstr "neplatná hodnota typu %(type)s: %(value)r"
+
+msgid "invalid choice: %(value)r (choose from %(choices)s)"
+msgstr "neplatná volba: %(value)r (možnosti: %(choices)s)"
+
+msgid "not allowed with argument %s"
+msgstr "nelze použít s argumentem %s"
+
+msgid "one of the arguments %s is required"
+msgstr "je vyžadován jeden z argumentů %s"
+
+msgid "optional arguments"
+msgstr "volitelné argumenty"
+
+msgid "options"
+msgstr "volby"
+
+msgid "positional arguments"
+msgstr "poziční argumenty"
+
+msgid "show program's version number and exit"
+msgstr "zobrazí verzi programu a skončí"
+
+msgid "show this help message and exit"
+msgstr "zobrazí nápovědu a skončí"
+
+msgid "the following arguments are required: %s"
+msgstr "jsou vyžadovány následující argumenty: %s"
+
+msgid "unrecognized arguments: %s"
+msgstr "nerozpoznané argumenty: %s"
+
+msgid "usage: "
+msgstr "použití: "
+
+#, python-brace-format
+msgid "{count} položka"
+msgid_plural "{count} položek"
+msgstr[0] "{count} položka"
+msgstr[1] "{count} položky"
+msgstr[2] "{count} položek"
+
+msgid "expected %s argument"
+msgid_plural "expected %s arguments"
+msgstr[0] "očekává se %s argument"
+msgstr[1] "očekávají se %s argumenty"
+msgstr[2] "očekává se %s argumentů"

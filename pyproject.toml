@@ -14,3 +14,6 @@ smugmug-monthly = "smugmug_monthly.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["smugmug_monthly*"]
+
+[tool.setuptools.package-data]
+smugmug_monthly = ["locale/*/LC_MESSAGES/*.po", "locale/*/LC_MESSAGES/*.mo"]

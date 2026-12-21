@@ -7,9 +7,12 @@ import tomllib
 from pathlib import Path
 from threading import TIMEOUT_MAX
 
+from .i18n import LANGUAGES, LOCALE_SETTINGS, tr
+
+
 FIELDS = ("api_key", "api_secret", "access_token", "access_token_secret")
 PLAN_PATH_FIELD = "plan_path"
-TEXT_SETTINGS = ("source", "target", PLAN_PATH_FIELD, "timezone")
+TEXT_SETTINGS = ("source", "target", PLAN_PATH_FIELD, "timezone") + LOCALE_SETTINGS
 PROGRESS_FIELD = "progress_interval_seconds"
 DEFAULT_PROGRESS_INTERVAL = 30
 BATCH_SIZE_FIELD = "batch_size"
@@ -24,7 +27,8 @@ class AppError(Exception):
 class PlanExists(AppError):
     def __init__(self, path):
         quoted_path = shlex.quote(str(path.absolute()))
-        super().__init__(f"Výstupní plán už existuje. Pro jiný soubor použijte --output.\n{quoted_path}")
+        message = tr("Výstupní plán už existuje. Pro jiný soubor použijte --output.\n{quoted_path}")
+        super().__init__(message.format(quoted_path=quoted_path))
 
 
 def config_path():
@@ -37,7 +41,7 @@ def private_directory(path, *, create=False):
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = path.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
-        raise AppError("Adresář s přihlašovacími údaji musí patřit aktuálnímu uživateli a mít práva 0700.")
+        raise AppError(tr("Adresář s přihlašovacími údaji musí patřit aktuálnímu uživateli a mít práva 0700."))
 
 
 def read_credentials(path):
@@ -48,41 +52,44 @@ def read_credentials(path):
     with os.fdopen(descriptor, "rb") as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
-            raise AppError("Soubor s přihlašovacími údaji musí patřit aktuálnímu uživateli a mít práva 0600.")
+            raise AppError(tr("Soubor s přihlašovacími údaji musí patřit aktuálnímu uživateli a mít práva 0600."))
         try:
             values = tomllib.load(stream)
         except (ValueError, UnicodeError):
-            raise AppError("Chybný formát TOML v souboru s přihlašovacími údaji.") from None
+            raise AppError(tr("Chybný formát TOML v souboru s přihlašovacími údaji.")) from None
     for key in TEXT_SETTINGS:
         if key in values and not isinstance(values[key], str):
-            raise AppError(f"Hodnota {key} v konfiguraci musí být text.")
-    for key in (PLAN_PATH_FIELD, "timezone"):
+            raise AppError(tr("Hodnota {key} v konfiguraci musí být text.").format(key=key))
+    for key in (PLAN_PATH_FIELD, "timezone") + LOCALE_SETTINGS:
         if key in values and not values[key].strip():
-            raise AppError(f"Hodnota {key} v konfiguraci nesmí být prázdná.")
+            raise AppError(tr("Hodnota {key} v konfiguraci nesmí být prázdná.").format(key=key))
+    if "language" in values and values["language"] not in LANGUAGES:
+        raise AppError(tr("Hodnota language musí být cs nebo en."))
     config = {key: values[key] for key in FIELDS + TEXT_SETTINGS if isinstance(values.get(key), str)}
     if PROGRESS_FIELD in values:
         interval = values[PROGRESS_FIELD]
         if type(interval) is not int or not 1 <= interval <= TIMEOUT_MAX:
-            raise AppError(f"Hodnota {PROGRESS_FIELD} musí být kladný celý počet sekund.")
+            raise AppError(tr("Hodnota {PROGRESS_FIELD} musí být kladný celý počet sekund.").format(PROGRESS_FIELD=PROGRESS_FIELD))
         config[PROGRESS_FIELD] = interval
     if BATCH_SIZE_FIELD in values:
         size = values[BATCH_SIZE_FIELD]
         if type(size) is not int or not 1 <= size <= MAX_BATCH_SIZE:
-            raise AppError(f"Hodnota {BATCH_SIZE_FIELD} musí být celé číslo od 1 do {MAX_BATCH_SIZE}.")
+            raise AppError(tr("Hodnota {BATCH_SIZE_FIELD} musí být celé číslo od 1 do {MAX_BATCH_SIZE}.").format(
+                BATCH_SIZE_FIELD=BATCH_SIZE_FIELD, MAX_BATCH_SIZE=MAX_BATCH_SIZE))
         config[BATCH_SIZE_FIELD] = size
     return config
 
 
-def credentials(path, *, authorize=False):
+def credentials(path, *, authorize=False, settings=None):
     required = FIELDS[:2] if authorize else FIELDS
     environment = {key: os.environ["SMUGMUG_" + key.upper()] for key in FIELDS
                    if os.environ.get("SMUGMUG_" + key.upper())}
-    values = read_credentials(path)
+    values = read_credentials(path) if settings is None else settings.copy()
     values.update(environment)
     if any(not values.get(key) for key in required):
         if authorize:
-            raise AppError("Chybí API klíč nebo secret. Nastavte je podle README.")
-        raise AppError("Chybí autorizace SmugMug. Spusťte smugmug-monthly authorize.")
+            raise AppError(tr("Chybí API klíč nebo secret. Nastavte je podle README."))
+        raise AppError(tr("Chybí autorizace SmugMug. Spusťte smugmug-monthly authorize."))
     return values
 
 
@@ -107,9 +114,9 @@ def atomic_write(path, content, *, replace=True):
     except FileExistsError:
         if not replace:
             raise PlanExists(path) from None
-        raise AppError("Místní soubor se nepodařilo bezpečně uložit.") from None
+        raise AppError(tr("Místní soubor se nepodařilo bezpečně uložit.")) from None
     except OSError:
-        raise AppError("Místní soubor se nepodařilo bezpečně uložit.") from None
+        raise AppError(tr("Místní soubor se nepodařilo bezpečně uložit.")) from None
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

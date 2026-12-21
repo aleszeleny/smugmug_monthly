@@ -6,11 +6,14 @@ from math import ceil
 from threading import Event, Lock, Thread
 from time import monotonic
 
+from .i18n import format_decimal, format_timestamp, tr
+
+
 OUTPUT_LOCK = Lock()
 
 
 def timestamped(message):
-    timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    timestamp = format_timestamp(datetime.now().astimezone())
     return f"{timestamp} {message}"
 
 
@@ -20,7 +23,8 @@ def emit(message, *, error=False):
 
 
 def fraction(done, total):
-    return f"{done}/{total} ({done / total:.2%})"
+    percentage = format_decimal(f"{done / total:.2%}")
+    return f"{done}/{total} ({percentage})"
 
 
 class Progress:
@@ -57,9 +61,10 @@ class Progress:
         if completed:
             self.batches_done += 1
             self.estimated_duration = (monotonic() - self.started_at) * self.batches / self.batches_done
-        self.line = (f"Postup · celkem {fraction(self.done, self.total)} · "
-                     f"rok {year} {fraction(self.year_done[year], self.year_totals[year])} · "
-                     f"měsíc {month} {fraction(self.month_done[month], self.month_totals[month])}")
+        self.line = tr("Postup · celkem {total} · rok {year} {year_progress} · měsíc {month} {month_progress}").format(
+            total=fraction(self.done, self.total), year=year,
+            year_progress=fraction(self.year_done[year], self.year_totals[year]), month=month,
+            month_progress=fraction(self.month_done[month], self.month_totals[month]))
 
     @contextmanager
     def reporting(self):
@@ -80,14 +85,14 @@ class Progress:
             self.emitted = line
             if self.started_at is not None:
                 elapsed = monotonic() - self.started_at
-                line += f" · uplynulo {timedelta(seconds=int(elapsed))}"
+                line += tr(" · uplynulo {elapsed}").format(elapsed=timedelta(seconds=int(elapsed)))
                 if self.batches_done == self.batches:
-                    line += " · do konce plánu 0:00:00"
+                    line += tr(" · do konce plánu 0:00:00")
                 elif self.estimated_duration is None or self.estimated_duration <= elapsed:
-                    line += " · odhad do konce plánu čeká na ověření dávky"
+                    line += tr(" · odhad do konce plánu čeká na ověření dávky")
                 else:
                     remaining = ceil(self.estimated_duration - elapsed)
-                    line += f" · odhad do konce plánu {timedelta(seconds=remaining)}"
+                    line += tr(" · odhad do konce plánu {remaining}").format(remaining=timedelta(seconds=remaining))
             self.emit(line)
 
     def report(self):

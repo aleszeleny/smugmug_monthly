@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from urllib.parse import unquote, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
+from .i18n import N_, ngettext, tr
 from .api import ID, IMAGE_ID, ApiError, link
 from .storage import AppError
 
@@ -13,7 +14,7 @@ STAMP = (r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}"
          r"(?:\.[0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?")
 ANDROID_FILENAME = (r"(?:IMG|VID)_([0-9]{8})_([0-9]{6})(?:[0-9]{3})?"
                     r"(?:_[^/\\]+)?\.[A-Za-z0-9]+")
-MISSING_TAKEN = "chybí datum pořízení"
+MISSING_TAKEN = N_("chybí datum pořízení")
 
 
 def matches(value, pattern):
@@ -36,7 +37,7 @@ def photo_month(value, timezone_name=ZONE):
     if not value:
         return None, MISSING_TAKEN, None
     if not matches(value, STAMP):
-        return None, "neplatný formát data a času pořízení", None
+        return None, N_("neplatný formát data a času pořízení"), None
     zone = ZoneInfo(timezone_name)
     try:
         taken = datetime.fromisoformat(value)
@@ -49,7 +50,7 @@ def photo_month(value, timezone_name=ZONE):
             local = taken.astimezone(zone)
             basis = "api_offset"
     except (ValueError, OverflowError):
-        return None, "neplatné datum pořízení", None
+        return None, N_("neplatné datum pořízení"), None
     assignment = {"basis": basis, "timezone": timezone_name, "local_taken": local.isoformat()}
     return f"{local.year:04d}-{local.month:02d}", None, assignment
 
@@ -68,24 +69,24 @@ def assign_date(taken, filename, modified, timezone_name):
     if taken or not modified:
         return photo_month(taken, timezone_name)
     if not isinstance(modified, str):
-        return None, "neplatné datum úpravy", None
+        return None, N_("neplatné datum úpravy"), None
     normalized = re.sub(r"^([0-9]{4}):([0-9]{2}):([0-9]{2})(?=[T ])", r"\1-\2-\3", modified.strip())
     month, reason, assignment = photo_month(normalized, timezone_name)
     if reason:
-        return None, "neplatné datum úpravy", None
+        return None, N_("neplatné datum úpravy"), None
     filename_time = filename_datetime(filename)
     modified_time = datetime.fromisoformat(normalized).replace(tzinfo=None, microsecond=0)
     if filename_time != modified_time:
-        return None, "datum úpravy nesouhlasí s časem v názvu souboru", None
+        return None, N_("datum úpravy nesouhlasí s časem v názvu souboru"), None
     assignment.update(source="modified_and_filename", filename_time=filename_time.isoformat())
     return month, None, assignment
 
 
 def classify(image, timezone_name=ZONE, *, modified=None):
     if not isinstance(image.get("IsVideo"), bool) or image.get("Processing") is not False:
-        return None, "nejasný typ média nebo probíhá zpracování", None
+        return None, N_("nejasný typ média nebo probíhá zpracování"), None
     if image.get("Origin") != "Album" or image.get("Movable") is not True:
-        return None, "virtuální kopie nebo položka bez povolení k přesunu", None
+        return None, N_("virtuální kopie nebo položka bez povolení k přesunu"), None
     return assign_date(image.get("DateTimeOriginal"), image.get("FileName"), modified, timezone_name)
 
 
@@ -98,25 +99,25 @@ def protected(value):
 def validate_node(node, kind, owner):
     if (node.get("Type") != kind or node.get("Privacy") != "Private"
             or not node_uri(node.get("Uri")) or link(node, "User") != owner):
-        raise AppError(f"Očekává se soukromý uzel typu {kind} přihlášeného účtu.")
+        raise AppError(tr("Očekává se soukromý uzel typu {kind} přihlášeného účtu.").format(kind=kind))
     if protected(node["Name"]) or protected(node["UrlPath"]):
-        raise AppError("Cesta zasahuje do chráněné struktury Automatic iOS Uploads.")
+        raise AppError(tr("Cesta zasahuje do chráněné struktury Automatic iOS Uploads."))
 
 
 def validate_ancestry(api, node, root):
     if node["Uri"] == root:
-        raise AppError("Jako cílový kořen zvolte soukromou složku uvnitř účtu.")
+        raise AppError(tr("Jako cílový kořen zvolte soukromou složku uvnitř účtu."))
     nodes = list(api.pages(link(node, "ParentNodes"), "Node"))
     if not any(item.get("Uri") == root for item in nodes):
-        raise AppError("Nepodařilo se ověřit umístění uzlu v účtu.")
+        raise AppError(tr("Nepodařilo se ověřit umístění uzlu v účtu."))
     if any(protected(item.get("Name", "")) or protected(item.get("UrlPath", "")) for item in nodes):
-        raise AppError("Cesta zasahuje do chráněné struktury Automatic iOS Uploads.")
+        raise AppError(tr("Cesta zasahuje do chráněné struktury Automatic iOS Uploads."))
 
 
 def account(api):
     user = api.get("/api/v2!authuser")["User"]
     if not matches(user.get("Uri"), rf"/api/v2/user/{ID}"):
-        raise AppError("API nevrátilo identitu přihlášeného účtu.")
+        raise AppError(tr("API nevrátilo identitu přihlášeného účtu."))
     return user
 
 
@@ -125,7 +126,7 @@ def child_map(api, parent):
     for item in api.pages(parent + "!children", "Node"):
         slug = item["UrlName"].casefold()
         if slug in children:
-            raise AppError("Pod složkou se nacházejí nejednoznačné cíle.")
+            raise AppError(tr("Pod složkou se nacházejí nejednoznačné cíle."))
         children[slug] = item
     return children
 
@@ -133,27 +134,27 @@ def child_map(api, parent):
 def resolve_node(api, argument, user):
     parsed = urlsplit(argument)
     if parsed.scheme != "https" or parsed.username or parsed.password or parsed.port is not None:
-        raise AppError("Zadejte URL SmugMug přes HTTPS nebo příslušné ID.")
+        raise AppError(tr("Zadejte URL SmugMug přes HTTPS nebo příslušné ID."))
     segments = [unquote(segment) for segment in parsed.path.split("/") if segment]
     if parsed.hostname in {"www.smugmug.com", "smugmug.com"} and segments[:2] == ["app", "organize"]:
         segments = segments[2:]
     elif parsed.hostname not in {urlsplit(user.get("WebUri", "")).hostname,
                                   user["Uri"].rsplit("/", 1)[1].casefold() + ".smugmug.com"}:
-        raise AppError("URL nepatří přihlášenému účtu SmugMug.")
+        raise AppError(tr("URL nepatří přihlášenému účtu SmugMug."))
     if segments and matches(segments[-1], rf"n-{ID}"):
         return api.node("/api/v2/node/" + segments[-1][2:])
     uri = link(user, "Node")
     for segment in segments:
         child = child_map(api, uri).get(segment.casefold())
         if child is None:
-            raise AppError("Cestu URL nelze jednoznačně najít. Použijte AlbumKey zdroje nebo NodeID cíle.")
+            raise AppError(tr("Cestu URL nelze jednoznačně najít. Použijte AlbumKey zdroje nebo NodeID cíle."))
         uri = child["Uri"]
     return api.node(uri)
 
 
 def validate_album(album, owner):
     if not album_uri(album.get("Uri")) or album.get("Privacy") != "Private" or link(album, "User") != owner:
-        raise AppError("Očekává se soukromá galerie přihlášeného účtu.")
+        raise AppError(tr("Očekává se soukromá galerie přihlášeného účtu."))
 
 
 class GalleryChanged(AppError):
@@ -163,31 +164,33 @@ class GalleryChanged(AppError):
 def snapshot(api, uri, *, emit=None, start=None):
     if start is None:
         if emit is not None:
-            emit("Zjišťuji počet položek ve zdrojové galerii.")
+            emit(tr("Zjišťuji počet položek ve zdrojové galerii."))
         start = api.album(uri)
     images = {}
     images_endpoint = link(start, "AlbumImages")
     if images_endpoint != uri + "!images":
-        raise AppError("Odkaz na snímky neodpovídá ověřované galerii.")
+        raise AppError(tr("Odkaz na snímky neodpovídá ověřované galerii."))
     def report_page(page):
-        emit(f"Načítám stránku {page} zdrojové galerie · dosud {len(images)}/{start['ImageCount']} položek")
+        emit(tr("Načítám stránku {page} zdrojové galerie · dosud {loaded}/{ImageCount} položek").format(
+            page=page, loaded=len(images), ImageCount=start["ImageCount"]))
 
     before_page = report_page if emit is not None else None
     for item in api.pages(images_endpoint, "AlbumImage", before_page=before_page):
         key = item["ImageKey"]
         if not matches(key, ID) or key in images or not image_uri(item["Uri"], uri, key):
-            raise AppError("API vrátilo neplatný nebo opakovaný identifikátor snímku.")
+            raise AppError(tr("API vrátilo neplatný nebo opakovaný identifikátor snímku."))
         images[key] = item
     if emit is not None:
-        emit(f"Načteno {len(images)} položek · ověřuji, že se zdrojová galerie během čtení nezměnila.")
+        emit(tr("Načteno {loaded} položek · ověřuji, že se zdrojová galerie během čtení nezměnila.").format(loaded=len(images)))
     end = api.album(uri)
     if start.get("ImageCount") != len(images) or end.get("ImageCount") != len(images):
-        raise GalleryChanged(f"Nesouhlasí počty položek galerie · před čtením {start.get('ImageCount')} · "
-                             f"načteno {len(images)} · po čtení {end.get('ImageCount')}.")
+        raise GalleryChanged(tr("Nesouhlasí počty položek galerie · před čtením {before} "
+                                "· načteno {loaded} · po čtení {after}.").format(
+            before=start.get("ImageCount"), loaded=len(images), after=end.get("ImageCount")))
     if images and not start.get("ImagesLastUpdated"):
-        raise GalleryChanged("SmugMug nevrátil čas poslední změny galerie.")
+        raise GalleryChanged(tr("SmugMug nevrátil čas poslední změny galerie."))
     if start.get("ImagesLastUpdated") != end.get("ImagesLastUpdated"):
-        raise GalleryChanged("SmugMug vrátil odlišný čas poslední změny galerie před čtením a po něm.")
+        raise GalleryChanged(tr("SmugMug vrátil odlišný čas poslední změny galerie před čtením a po něm."))
     return images
 
 
@@ -197,7 +200,7 @@ def target_album(api, node, owner, *, album=None):
         album = api.album(uri)
     validate_album(album, owner)
     if album["Uri"] != uri or link(album, "Node") != node["Uri"]:
-        raise AppError("Galerie neodpovídá cílovému uzlu.")
+        raise AppError(tr("Galerie neodpovídá cílovému uzlu."))
     return album
 
 
@@ -206,7 +209,7 @@ def existing_node(api, child, kind, name, owner, *, node=None):
         node = api.node(child["Uri"])
     validate_node(node, kind, owner)
     if node["UrlName"] != name or node["Uri"] != child["Uri"]:
-        raise AppError("Cílový uzel neodpovídá očekávané cestě.")
+        raise AppError(tr("Cílový uzel neodpovídá očekávané cestě."))
     return node
 
 
@@ -237,13 +240,13 @@ def photo_metadata(image, gallery_url):
 def make_plan(api, source_arg, target_arg, *, timezone_name=ZONE, emit=None):
     ZoneInfo(timezone_name)
     if emit is not None:
-        emit(f"Časová zóna pro určení měsíce {timezone_name}")
-        emit("Ověřuji účet SmugMug.")
+        emit(tr("Časová zóna pro určení měsíce {timezone_name}").format(timezone_name=timezone_name))
+        emit(tr("Ověřuji účet SmugMug."))
     user = account(api)
     owner = user["Uri"]
     root = link(user, "Node")
     if emit is not None:
-        emit("Vyhledávám zdrojovou galerii a ověřuji její umístění a soukromí.")
+        emit(tr("Vyhledávám zdrojovou galerii a ověřuji její umístění a soukromí."))
     if matches(source_arg, ID):
         source = api.album("/api/v2/album/" + source_arg)
         source_node = api.node(link(source, "Node"))
@@ -255,7 +258,7 @@ def make_plan(api, source_arg, target_arg, *, timezone_name=ZONE, emit=None):
     validate_node(source_node, "Album", owner)
     validate_ancestry(api, source_node, root)
     if emit is not None:
-        emit("Vyhledávám cílovou kořenovou složku a ověřuji její umístění a soukromí.")
+        emit(tr("Vyhledávám cílovou kořenovou složku a ověřuji její umístění a soukromí."))
     target = api.node("/api/v2/node/" + target_arg) if matches(target_arg, ID) else resolve_node(api, target_arg, user)
     validate_node(target, "Folder", owner)
     validate_ancestry(api, target, root)
@@ -271,7 +274,7 @@ def make_plan(api, source_arg, target_arg, *, timezone_name=ZONE, emit=None):
         metadata = photo_metadata(image, gallery_url)
         if reason == MISSING_TAKEN and filename_datetime(metadata["filename"]) is not None:
             if emit is not None:
-                emit(f"Ověřuji datum úpravy v metadatech položky {key}.")
+                emit(tr("Ověřuji datum úpravy v metadatech položky {key}.").format(key=key))
             metadata["modified"] = api.image_modified(image)
             month, reason, assignment = classify(image, timezone_name, modified=metadata["modified"])
         if reason:
@@ -281,7 +284,7 @@ def make_plan(api, source_arg, target_arg, *, timezone_name=ZONE, emit=None):
             group["photos"].append({**metadata, "date_assignment": assignment})
 
     if emit is not None and plan["months"]:
-        emit(f"Prověřuji existující cílové složky a galerie pro {len(plan['months'])} měsíců.")
+        emit(tr("Prověřuji existující cílové složky a galerie pro {months} měsíců.").format(months=len(plan['months'])))
     years = child_map(api, target["Uri"]) if plan["months"] else {}
     year_children = {}
     plan["months"] = dict(sorted(plan["months"].items()))
@@ -297,47 +300,46 @@ def make_plan(api, source_arg, target_arg, *, timezone_name=ZONE, emit=None):
             group["node"] = node["Uri"]
             group["album"] = target_album(api, node, owner)["Uri"]
             if group["album"] == source["Uri"]:
-                raise AppError("Zdrojová galerie je zároveň cílem v plánu.")
+                raise AppError(tr("Zdrojová galerie je zároveň cílem v plánu."))
     return {"version": 1, "created_at": datetime.now(UTC).isoformat(timespec="seconds"), **plan}
 
 
 def validate_plan(plan):
     if (plan["version"] != 1 or not isinstance(plan["zone"], str) or not plan["zone"] or not album_uri(plan["source"])
             or not node_uri(plan["target"]) or not matches(plan["account"], rf"/api/v2/user/{ID}")):
-        raise AppError("Neplatná nebo nepodporovaná hlavička plánu.")
+        raise AppError(tr("Neplatná nebo nepodporovaná hlavička plánu."))
     ZoneInfo(plan["zone"])
     if set(plan["years"]) != {month[:4] for month in plan["months"]}:
-        raise AppError("Neplatný seznam roků v plánu.")
+        raise AppError(tr("Neplatný seznam roků v plánu."))
     for year, uri in plan["years"].items():
         if not matches(year, r"[0-9]{4}") or (uri is not None and not node_uri(uri)):
-            raise AppError("Neplatná roční složka v plánu.")
+            raise AppError(tr("Neplatná roční složka v plánu."))
     seen = set()
     for month, group in plan["months"].items():
         if not matches(month, MONTH) or not group["photos"]:
-            raise AppError("Neplatný měsíc v plánu.")
+            raise AppError(tr("Neplatný měsíc v plánu."))
         node, album = group["node"], group["album"]
         if (node is not None or album is not None) and (
             not node_uri(node) or not album_uri(album) or album == plan["source"] or not plan["years"][month[:4]]
         ):
-            raise AppError("Neplatná cílová galerie v plánu.")
+            raise AppError(tr("Neplatná cílová galerie v plánu."))
         for photo in group["photos"]:
             key = photo["key"]
             assigned_month, _, assignment = assign_date(photo["taken"], photo.get("filename"),
                                                          photo.get("modified"), plan["zone"])
             if (not matches(key, ID) or key in seen or not image_uri(photo["uri"], plan["source"], key)
                     or assigned_month != month or photo.get("date_assignment", assignment) != assignment):
-                raise AppError("Neplatný nebo duplicitní snímek v plánu.")
+                raise AppError(tr("Neplatný nebo duplicitní snímek v plánu."))
             seen.add(key)
     for skipped in plan["skipped"]:
         key = skipped["key"]
         if not matches(key, ID) or key in seen:
-            raise AppError("Neplatná přeskočená položka v plánu.")
+            raise AppError(tr("Neplatná přeskočená položka v plánu."))
         seen.add(key)
 
 
 def media_count(count):
-    label = "položka" if count == 1 else "položky" if 2 <= count <= 4 else "položek"
-    return f"{count} {label}"
+    return ngettext("{count} položka", "{count} položek", count).format(count=count)
 
 
 def show_plan(plan, remaining=None, emit=print):
@@ -348,22 +350,23 @@ def show_plan(plan, remaining=None, emit=print):
         years[month[:4]] += count
         if remaining is not None:
             pending[month[:4]] += remaining[month]
-    emit(f"K přesunu podle plánu {sum(counts.values())} · přeskočeno při plánování {len(plan['skipped'])}")
+    emit(tr("K přesunu podle plánu {count} · přeskočeno při plánování {skipped}").format(
+        count=sum(counts.values()), skipped=len(plan["skipped"])))
     for year, count in sorted(years.items()):
-        suffix = "" if remaining is None else f" · zbývá {pending[year]}"
+        suffix = "" if remaining is None else tr(" · zbývá {remaining}").format(remaining=pending[year])
         emit(f"{year}  {media_count(count)}{suffix}")
         for month, amount in counts.items():
             if month[:4] == year:
-                suffix = "" if remaining is None else f" · zbývá {remaining[month]}"
+                suffix = "" if remaining is None else tr(" · zbývá {remaining}").format(remaining=remaining[month])
                 emit(f"  {month}  {media_count(amount)}{suffix}")
     if remaining is None:
         for skipped in plan["skipped"]:
-            title = [f"Přeskočeno {skipped['key']}", skipped["reason"]]
+            title = [tr("Přeskočeno {key}").format(key=skipped["key"]), tr(skipped["reason"])]
             details = []
             for field, label, line in (
-                ("filename", "soubor", title), ("taken", "pořízeno", details), ("modified", "upraveno", details),
-                ("uploaded", "nahráno", details),
-                ("title", "titulek", details), ("web_uri", "otevřít", details),
+                ("filename", tr("soubor"), title), ("taken", tr("pořízeno"), details), ("modified", "upraveno", details),
+                ("uploaded", tr("nahráno"), details),
+                ("title", tr("titulek"), details), ("web_uri", tr("otevřít"), details),
             ):
                 value = skipped.get(field)
                 if isinstance(value, str) and value.strip():
@@ -382,4 +385,5 @@ def move_preflight(api, uri):
     try:
         api.move_options(uri)
     except ApiError as error:
-        raise AppError(f"Nelze ověřit dávkový přesun přes OPTIONS ({error}). Účet se v tomto kroku nemění.") from None
+        message = tr("Nelze ověřit dávkový přesun přes OPTIONS ({error}). Účet se v tomto kroku nemění.")
+        raise AppError(message.format(error=error)) from None
