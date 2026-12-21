@@ -1,6 +1,6 @@
 # SmugMug Monthly
 
-Python CLI třídí fotky a videa z jedné galerie SmugMug do soukromé struktury složka / rok / galerie YYYY-MM. Výchozí příkaz `plan` čte stav účtu a ukládá plán na disk. `apply` přesouvá originální soubory na serveru po potvrzení v terminálu.
+Python CLI třídí fotky a videa z jedné galerie SmugMug do struktury složka / rok / galerie YYYY-MM. Výchozí příkaz `plan` čte stav účtu a ukládá plán na disk. `apply` přesouvá originální soubory na serveru po potvrzení v terminálu.
 
 ## Instalace
 
@@ -36,9 +36,10 @@ api_secret = "VAS_API_SECRET"
 # access_token = "VAS_ACCESS_TOKEN"
 # access_token_secret = "VAS_ACCESS_TOKEN_SECRET"
 
-# Zdrojová galerie a existující soukromá cílová složka
+# Zdrojová galerie a existující cílová složka
 source = "https://www.smugmug.com/app/organize/Android-Auto-Upload"
 target = "https://vas-ucet.smugmug.com/Android-Ales"
+target_privacy = "private"
 
 # Relativní cesta k plánu se vyhodnocuje vůči adresáři konfigurace.
 plan_path = "android-plan.json"
@@ -99,7 +100,11 @@ smugmug-monthly plan \
   --output android-plan.json
 ```
 
-Zdroj lze zadat také jako `AlbumKey` a cílovou složku jako `NodeID`. Pokud URL Organizéru nejde jednoznačně dohledat, použijte `AlbumKey` z Live API Browseru. Cílový kořen musí existovat a být soukromý.
+Zdroj lze zadat také jako `AlbumKey` a cílovou složku jako `NodeID`. Pokud URL Organizéru nejde jednoznačně dohledat, použijte `AlbumKey` z Live API Browseru. Zdrojová galerie i existující cílová složka musí patřit přihlášenému účtu. Viditelnost zdrojové galerie třídění neomezuje.
+
+`target_privacy` určuje viditelnost cílových ročních složek a měsíčních galerií. Výchozí hodnota je `private`. Další volby jsou `unlisted`, `public` a `inherit`. Pro jeden plán nastavení přepíše například `plan --target-privacy inherit`. Plán uloží zvolený režim i výslednou viditelnost a `apply` použije uložené hodnoty. Starší plány používají `private`.
+
+Nové složky a galerie dostanou požadovanou viditelnost. U existujících cílů ji CLI ověří a při nesouladu zastaví přesun. V režimu `inherit` nová složka převezme účinnou viditelnost cílového kořene a nová galerie převezme účinnou viditelnost roční složky. Změna viditelnosti rodiče mezi plánem a přesunem vyžaduje nový plán. SmugMug API nabízí pro vytvoření uzlu tři explicitní hodnoty viditelnosti. Nastavení hesla a soukromého sdílení CLI neupravuje. [SmugMug Node API](https://api.smugmug.com/api/v2/doc/reference/node.html)
 
 `plan_path` slouží jako výchozí soubor pro oba příkazy. Relativní hodnota se vyhodnotí vůči adresáři konfigurace. Bez nastavení použije CLI `smugmug-plan.json` v aktuálním adresáři. Volby `plan --output` a `apply --plan` přepíší nastavení pro jeden běh a jejich relativní cesty se vyhodnotí vůči aktuálnímu adresáři. Pokud soubor už existuje, `plan` ho chrání před přepsáním.
 

@@ -237,9 +237,9 @@ class Api:
                 isinstance(field, dict) and field.get("Name") == "MoveUris" for field in parameters)):
             raise AppError(tr("OPTIONS nepotvrdil POST s parametrem MoveUris. Přesun byl zastaven."))
 
-    def create(self, parent, kind, name):
+    def create(self, parent, kind, name, privacy):
         _, result = self.request("POST", parent + "!children",
-                                 payload={"Type": kind, "Name": name, "UrlName": name, "Privacy": "Private"})
+                                 payload={"Type": kind, "Name": name, "UrlName": name, "Privacy": privacy})
         return result["Response"]["Node"]
 
     def move(self, target, source_uris):

@@ -11,8 +11,8 @@ from .apply import apply_plan
 from .organizer import ZONE, account, display_path, make_plan, show_plan
 from .output import emit, timestamped
 from .storage import (BATCH_SIZE_FIELD, DEFAULT_BATCH_SIZE, DEFAULT_PROGRESS_INTERVAL, MAX_BATCH_SIZE,
-                      PLAN_PATH_FIELD, PROGRESS_FIELD, AppError, PlanExists, config_path, credentials,
-                      read_credentials, save_credentials, write_json)
+                      PLAN_PATH_FIELD, PROGRESS_FIELD, TARGET_PRIVACY_FIELD, TARGET_PRIVACY_MODES, AppError,
+                      PlanExists, config_path, credentials, read_credentials, save_credentials, write_json)
 
 
 def batch_size(value):
@@ -35,7 +35,9 @@ def parser():
     subcommands.add_parser("authorize", help=tr("místní autorizace SmugMug"))
     plan = subcommands.add_parser("plan", help=tr("čtecí plán přesunu"))
     plan.add_argument("--source", help=tr("URL nebo AlbumKey zdrojové galerie (přepíše konfiguraci)"))
-    plan.add_argument("--target", help=tr("URL nebo NodeID soukromé cílové složky (přepíše konfiguraci)"))
+    plan.add_argument("--target", help=tr("URL nebo NodeID cílové složky (přepíše konfiguraci)"))
+    plan.add_argument("--target-privacy", choices=TARGET_PRIVACY_MODES,
+                      help=tr("viditelnost cíle (přepíše target_privacy z konfigurace)"))
     plan.add_argument("--output", type=Path, help=tr("výstupní soubor (přepíše plan_path z konfigurace)"))
     apply = subcommands.add_parser("apply", help=tr("spuštění schváleného plánu"))
     apply.add_argument("--plan", type=Path, help=tr("vstupní plán (přepíše plan_path z konfigurace)"))
@@ -89,7 +91,9 @@ def run(options, config, settings):
             save_credentials(config, values)
             emit(tr("Autorizace účtu SmugMug byla ověřena a bezpečně uložena."))
         elif options.command == "plan":
-            plan = make_plan(api, source, target, timezone_name=values.get("timezone", ZONE), emit=emit)
+            privacy = options.target_privacy or values.get(TARGET_PRIVACY_FIELD, "private")
+            plan = make_plan(api, source, target, timezone_name=values.get("timezone", ZONE),
+                             target_privacy=privacy, emit=emit)
             write_json(output, plan, replace=False)
             show_plan(plan, emit=emit)
             emit(tr("Plán uložen do {output}").format(output=output))
@@ -121,7 +125,7 @@ def main(args=None):
             # Help stays available. A command reports the configuration error in its selected language.
             settings = None
     with localized(settings or {}, language=defaults.language):
-        if not args or args[0].split("=", 1)[0] in {"--source", "--target", "--output"}:
+        if not args or args[0].split("=", 1)[0] in {"--source", "--target", "--target-privacy", "--output"}:
             args.insert(0, "plan")
         return run_command(parser().parse_args(args), config, settings)
 

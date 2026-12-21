@@ -157,7 +157,8 @@ class SmugMugFixture:
 
     def album_data(self, uri):
         node = next(key for key, item in self.nodes.items() if item["Uris"].get("Album", {}).get("Uri") == uri)
-        return {"Uri": uri, "Privacy": "Private", "WebUri": "https://demo.smugmug.com" + self.nodes[node]["UrlPath"],
+        return {"Uri": uri, "Privacy": self.nodes[node]["Privacy"],
+                "WebUri": "https://demo.smugmug.com" + self.nodes[node]["UrlPath"],
                 "ImageCount": len(self.albums[uri]), "ImagesLastUpdated": str(self.revision),
                 "Uris": relations(User=OWNER, AlbumImages=uri + "!images", Node=node)}
 
@@ -165,13 +166,14 @@ class SmugMugFixture:
         if method == "GET":
             nodes = [self.nodes[uri] for uri, parent in self.parents.items() if parent == base]
             return self.page("Node", nodes, parsed)
-        assert method == "POST" and data["Privacy"] == "Private"
+        assert method == "POST" and data["Privacy"] in {"Private", "Unlisted", "Public"}
         name = data["UrlName"]
         serial = len(self.creations)
         self.creations.append(name)
         kind = data["Type"]
         album = f"/api/v2/album/Album{serial}" if kind == "Album" else None
         node = self.add_node(f"/api/v2/node/New{serial}", base, kind, name, album)
+        node["Privacy"] = data["Privacy"]
         if self.create_timeout:
             self.create_timeout = False
             raise requests.Timeout
@@ -212,9 +214,9 @@ class CliTests(unittest.TestCase):
         sleeper.start()
         self.addCleanup(sleeper.stop)
 
-    def plan(self):
+    def plan(self, *, target_privacy="private"):
         result = make_plan(self.api, "https://www.smugmug.com/app/organize/Android-Auto-Upload",
-                           "https://demo.smugmug.com/Android-Ales")
+                           "https://demo.smugmug.com/Android-Ales", target_privacy=target_privacy)
         write_json(self.path, result)
         return result
 
@@ -397,6 +399,7 @@ class CliTests(unittest.TestCase):
     def test_bulk_move_and_restart(self):
         plan = self.plan()
         del plan["created_at"]
+        del plan["target_privacy"]
         write_json(self.path, plan)
         code, output = self.apply()
         self.assertEqual(code, 0)
@@ -427,7 +430,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual([len(uris) for _, uris in self.fixture.moves], [100, 100, 20])
         self.assertIn("dávka 2/3 · 100 položek", output)
         self.assertIn("celkem 220/220 (100.00%) · rok 2024 220/220 (100.00%)", output)
-        self.assertEqual(output.count("Ověřuji umístění a soukromí zdroje a cíle 2024/2024-06."), 1)
+        self.assertEqual(output.count("Ověřuji umístění zdroje a cíle 2024/2024-06 a viditelnost cíle."), 1)
         # The fixture returns two items per page. The source is paginated once at startup.
         self.assertEqual(self.fixture.calls.count(("GET", SOURCE + "!images")), 110)
         source_batches = [path for method, path in self.fixture.calls
@@ -633,6 +636,72 @@ class CliTests(unittest.TestCase):
         with self.assertRaisesRegex(AppError, "vznikl po sestavení"):
             self.apply()
         self.assertFalse(any(method == "POST" for method, _ in self.fixture.calls))
+
+    def test_unlisted_source_can_move_into_private_destination(self):
+        self.fixture.nodes["/api/v2/node/Source"]["Privacy"] = "Unlisted"
+        self.plan()
+        self.assertEqual(self.apply()[0], 0)
+        self.assertEqual(self.fixture.nodes["/api/v2/node/Source"]["Privacy"], "Unlisted")
+        self.assertEqual(self.fixture.nodes["/api/v2/node/New1"]["Privacy"], "Private")
+
+    def test_existing_destination_reports_visibility_mismatch(self):
+        folder = self.fixture.add_node("/api/v2/node/Year2024", TARGET, "Folder", "2024")
+        folder["Privacy"] = "Unlisted"
+        with localized({"language": "en"}):
+            with self.assertRaisesRegex(AppError, r"visibility as Unlisted\. Private visibility is required"):
+                self.plan()
+        self.assertFalse(any(method == "POST" for method, _ in self.fixture.calls))
+
+    def test_inherit_uses_parent_effective_visibility(self):
+        self.fixture.nodes[TARGET].update(Privacy="Public", EffectivePrivacy="Unlisted")
+        plan = self.plan(target_privacy="inherit")
+        self.assertEqual(plan["target_privacy"], {"mode": "inherit", "level": "Unlisted"})
+        self.assertEqual(self.apply()[0], 0)
+        self.assertEqual([self.fixture.nodes[f"/api/v2/node/New{index}"]["Privacy"] for index in range(3)],
+                         ["Unlisted", "Unlisted", "Unlisted"])
+        self.assertEqual(self.fixture.nodes[TARGET]["Privacy"], "Public")
+
+    def test_inherit_detects_parent_change_after_confirmation(self):
+        self.fixture.nodes[TARGET]["Privacy"] = "Unlisted"
+        self.plan(target_privacy="inherit")
+
+        def confirm():
+            self.fixture.nodes[TARGET]["Privacy"] = "Public"
+            return True
+
+        with self.assertRaisesRegex(AppError, "Public.*Unlisted"):
+            self.apply(confirm=confirm)
+        self.assertFalse(any(method == "POST" for method, _ in self.fixture.calls))
+
+    def test_inherit_copies_existing_year_visibility_for_new_albums(self):
+        self.fixture.nodes[TARGET]["Privacy"] = "Public"
+        folder = self.fixture.add_node("/api/v2/node/Year2024", TARGET, "Folder", "2024")
+        folder["Privacy"] = "Private"
+        plan = self.plan(target_privacy="inherit")
+        self.assertEqual(plan["target_privacy"], {"mode": "inherit", "level": "Public",
+                                                  "years": {"2024": "Private"}})
+        code, output = self.apply()
+        self.assertEqual(code, 0)
+        self.assertIn("viditelnost Private", output)
+        self.assertEqual([self.fixture.nodes[f"/api/v2/node/New{index}"]["Privacy"] for index in range(2)],
+                         ["Private", "Private"])
+
+    def test_cli_target_privacy_overrides_configuration_and_is_saved_in_plan(self):
+        config = self.directory / "config" / "credentials.toml"
+        keys = {"api_key": "test-key", "api_secret": "test-secret",
+                "access_token": "test-token", "access_token_secret": "test-token-secret"}
+        save_credentials(config, keys)
+        with config.open("a", encoding="utf-8") as settings:
+            settings.write('target_privacy = "unlisted"\n')
+        self.fixture.nodes[TARGET]["Privacy"] = "Public"
+        args = ["--config", str(config), "plan", "--source", "Source", "--target", "Android"]
+        second = self.path.with_name("override-plan.json")
+        with patch("smugmug_monthly.cli.Api.from_credentials", return_value=self.api), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main([*args, "--output", str(self.path)]), 0)
+            self.assertEqual(main([*args, "--target-privacy", "public", "--output", str(second)]), 0)
+        self.assertEqual(json.loads(self.path.read_bytes())["target_privacy"]["level"], "Unlisted")
+        self.assertEqual(json.loads(second.read_bytes())["target_privacy"]["level"], "Public")
 
     def test_requires_confirmation_and_verified_move_options(self):
         self.plan()

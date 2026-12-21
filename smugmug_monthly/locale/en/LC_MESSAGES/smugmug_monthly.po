@@ -257,13 +257,6 @@ msgstr "Verifying bulk move support for gallery {path}."
 msgid "Ověřuji položky dávky přímo v cílové galerii {month}."
 msgstr "Verifying batch items directly in destination gallery {month}."
 
-msgid "Ověřuji přihlášený účet, umístění a soukromí zdrojové galerie a cílové složky."
-msgstr "Verifying the signed-in account and the location and privacy of the source gallery and destination folder."
-
-#, python-brace-format
-msgid "Ověřuji umístění a soukromí zdroje a cíle {path}."
-msgstr "Verifying the location and privacy of the source and destination {path}."
-
 #, python-brace-format
 msgid "Ověřuji výsledek přesunu do galerie {path} · dávka {number}/{batches}."
 msgstr "Verifying the move to gallery {path} · batch {number}/{batches}."
@@ -278,13 +271,6 @@ msgstr "Verifying {count} in the batch directly in the source gallery."
 
 msgid "Ověřuji účet SmugMug."
 msgstr "Verifying the SmugMug account."
-
-msgid "Očekává se soukromá galerie přihlášeného účtu."
-msgstr "Expected a private gallery belonging to the signed-in account."
-
-#, python-brace-format
-msgid "Očekává se soukromý uzel typu {kind} přihlášeného účtu."
-msgstr "Expected a private {kind} node belonging to the signed-in account."
 
 msgid "PRESUNOUT"
 msgstr "MOVE"
@@ -427,17 +413,11 @@ msgstr "Sort photos and videos by capture month"
 msgid "URL nebo AlbumKey zdrojové galerie (přepíše konfiguraci)"
 msgstr "source gallery URL or AlbumKey (overrides the configuration)"
 
-msgid "URL nebo NodeID soukromé cílové složky (přepíše konfiguraci)"
-msgstr "private destination folder URL or NodeID (overrides the configuration)"
-
 msgid "URL nepatří přihlášenému účtu SmugMug."
 msgstr "The URL does not belong to the signed-in SmugMug account."
 
 msgid "Vyhledávám cílovou kořenovou složku a ověřuji její umístění a soukromí."
 msgstr "Finding the destination root folder and verifying its location and privacy."
-
-msgid "Vyhledávám zdrojovou galerii a ověřuji její umístění a soukromí."
-msgstr "Finding the source gallery and verifying its location and privacy."
 
 #, python-brace-format
 msgid "Výsledek dávky ještě není potvrzen · další kontrola za {delay} s."
@@ -608,3 +588,50 @@ msgid "{count} položka"
 msgid_plural "{count} položek"
 msgstr[0] "{count} item"
 msgstr[1] "{count} items"
+
+msgid "neznámá"
+msgstr "unknown"
+
+#, python-brace-format
+msgid "Cílová viditelnost {level} · režim {mode}"
+msgstr "Destination visibility {level} · mode {mode}"
+
+msgid "Hodnota target_privacy musí být private, unlisted, public nebo inherit."
+msgstr "The target_privacy value must be private, unlisted, public, or inherit."
+
+msgid "Neplatná cílová viditelnost v plánu."
+msgstr "Invalid destination visibility in the plan."
+
+#, python-brace-format
+msgid "Ověřuji umístění zdroje a cíle {path} a viditelnost cíle."
+msgstr "Verifying the source location and the location and visibility of destination {path}."
+
+msgid "Ověřuji účet, umístění zdroje a cíle a viditelnost cíle."
+msgstr "Verifying the account, source and destination locations, and destination visibility."
+
+msgid "Očekává se galerie přihlášeného účtu."
+msgstr "Expected a gallery belonging to the signed-in account."
+
+#, python-brace-format
+msgid "Očekává se uzel typu {kind} přihlášeného účtu."
+msgstr "Expected a {kind} node belonging to the signed-in account."
+
+msgid "SmugMug nevrátil účinnou viditelnost cílové složky."
+msgstr "SmugMug did not return the effective visibility of the destination folder."
+
+#, python-brace-format
+msgid "SmugMug vrátil viditelnost {actual}. Vyžaduje se {expected}."
+msgstr "SmugMug reports visibility as {actual}. {expected} visibility is required."
+
+msgid "URL nebo NodeID cílové složky (přepíše konfiguraci)"
+msgstr "destination folder URL or NodeID (overrides the configuration)"
+
+msgid "Vyhledávám zdrojovou galerii a ověřuji její umístění a vlastníka."
+msgstr "Finding the source gallery and verifying its location and owner."
+
+msgid "viditelnost cíle (přepíše target_privacy z konfigurace)"
+msgstr "destination visibility (overrides target_privacy from the configuration)"
+
+#, python-brace-format
+msgid " · viditelnost {level}"
+msgstr " · visibility {level}"

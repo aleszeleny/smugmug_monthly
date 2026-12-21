@@ -12,7 +12,10 @@ from .i18n import LANGUAGES, LOCALE_SETTINGS, tr
 
 FIELDS = ("api_key", "api_secret", "access_token", "access_token_secret")
 PLAN_PATH_FIELD = "plan_path"
-TEXT_SETTINGS = ("source", "target", PLAN_PATH_FIELD, "timezone") + LOCALE_SETTINGS
+TARGET_PRIVACY_FIELD = "target_privacy"
+PRIVACY_LEVELS = ("Private", "Unlisted", "Public")
+TARGET_PRIVACY_MODES = ("private", "unlisted", "public", "inherit")
+TEXT_SETTINGS = ("source", "target", PLAN_PATH_FIELD, "timezone", TARGET_PRIVACY_FIELD) + LOCALE_SETTINGS
 PROGRESS_FIELD = "progress_interval_seconds"
 DEFAULT_PROGRESS_INTERVAL = 30
 BATCH_SIZE_FIELD = "batch_size"
@@ -65,6 +68,8 @@ def read_credentials(path):
             raise AppError(tr("Hodnota {key} v konfiguraci nesmí být prázdná.").format(key=key))
     if "language" in values and values["language"] not in LANGUAGES:
         raise AppError(tr("Hodnota language musí být cs nebo en."))
+    if TARGET_PRIVACY_FIELD in values and values[TARGET_PRIVACY_FIELD] not in TARGET_PRIVACY_MODES:
+        raise AppError(tr("Hodnota target_privacy musí být private, unlisted, public nebo inherit."))
     config = {key: values[key] for key in FIELDS + TEXT_SETTINGS if isinstance(values.get(key), str)}
     if PROGRESS_FIELD in values:
         interval = values[PROGRESS_FIELD]

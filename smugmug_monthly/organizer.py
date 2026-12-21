@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from .i18n import N_, ngettext, tr
 from .api import ID, IMAGE_ID, ApiError, link
-from .storage import AppError
+from .storage import PRIVACY_LEVELS, TARGET_PRIVACY_MODES, AppError
 
 ZONE = "Europe/Prague"
 MONTH = r"[0-9]{4}-(?:0[1-9]|1[0-2])"
@@ -96,10 +96,35 @@ def protected(value):
     }
 
 
+def effective_privacy(item):
+    return item.get("EffectivePrivacy", item.get("Privacy"))
+
+
+def validate_privacy(actual, expected):
+    if actual == expected:
+        return
+    actual = actual if actual in PRIVACY_LEVELS else tr("neznámá")
+    raise AppError(tr("SmugMug vrátil viditelnost {actual}. Vyžaduje se {expected}.").format(
+        actual=actual, expected=expected))
+
+
+def plan_privacy(plan):
+    return plan.get("target_privacy", {"mode": "private", "level": "Private"})
+
+
+def year_privacy(privacy, year):
+    return {"mode": privacy["mode"], "level": privacy.get("years", {}).get(year, privacy["level"])}
+
+
+def validate_target_root(node, privacy):
+    actual = effective_privacy(node)
+    if privacy["mode"] == "inherit" or actual == "Private":
+        validate_privacy(actual, privacy["level"])
+
+
 def validate_node(node, kind, owner):
-    if (node.get("Type") != kind or node.get("Privacy") != "Private"
-            or not node_uri(node.get("Uri")) or link(node, "User") != owner):
-        raise AppError(tr("Očekává se soukromý uzel typu {kind} přihlášeného účtu.").format(kind=kind))
+    if node.get("Type") != kind or not node_uri(node.get("Uri")) or link(node, "User") != owner:
+        raise AppError(tr("Očekává se uzel typu {kind} přihlášeného účtu.").format(kind=kind))
     if protected(node["Name"]) or protected(node["UrlPath"]):
         raise AppError(tr("Cesta zasahuje do chráněné struktury Automatic iOS Uploads."))
 
@@ -153,8 +178,8 @@ def resolve_node(api, argument, user):
 
 
 def validate_album(album, owner):
-    if not album_uri(album.get("Uri")) or album.get("Privacy") != "Private" or link(album, "User") != owner:
-        raise AppError(tr("Očekává se soukromá galerie přihlášeného účtu."))
+    if not album_uri(album.get("Uri")) or link(album, "User") != owner:
+        raise AppError(tr("Očekává se galerie přihlášeného účtu."))
 
 
 class GalleryChanged(AppError):
@@ -194,20 +219,26 @@ def snapshot(api, uri, *, emit=None, start=None):
     return images
 
 
-def target_album(api, node, owner, *, album=None):
+def target_album(api, node, owner, privacy, *, album=None):
     uri = link(node, "Album")
     if album is None:
         album = api.album(uri)
     validate_album(album, owner)
+    if privacy["mode"] != "inherit":
+        validate_privacy(album.get("Privacy"), privacy["level"])
     if album["Uri"] != uri or link(album, "Node") != node["Uri"]:
         raise AppError(tr("Galerie neodpovídá cílovému uzlu."))
     return album
 
 
-def existing_node(api, child, kind, name, owner, *, node=None):
+def existing_node(api, child, kind, name, owner, privacy=None, *, node=None):
     if node is None:
         node = api.node(child["Uri"])
     validate_node(node, kind, owner)
+    if privacy is not None:
+        if privacy["mode"] != "inherit":
+            validate_privacy(node.get("Privacy"), privacy["level"])
+        validate_privacy(effective_privacy(node), privacy["level"])
     if node["UrlName"] != name or node["Uri"] != child["Uri"]:
         raise AppError(tr("Cílový uzel neodpovídá očekávané cestě."))
     return node
@@ -237,8 +268,10 @@ def photo_metadata(image, gallery_url):
             "processing": image.get("Processing"), "movable": image.get("Movable")}
 
 
-def make_plan(api, source_arg, target_arg, *, timezone_name=ZONE, emit=None):
+def make_plan(api, source_arg, target_arg, *, timezone_name=ZONE, target_privacy="private", emit=None):
     ZoneInfo(timezone_name)
+    if target_privacy not in TARGET_PRIVACY_MODES:
+        raise AppError(tr("Hodnota target_privacy musí být private, unlisted, public nebo inherit."))
     if emit is not None:
         emit(tr("Časová zóna pro určení měsíce {timezone_name}").format(timezone_name=timezone_name))
         emit(tr("Ověřuji účet SmugMug."))
@@ -246,7 +279,7 @@ def make_plan(api, source_arg, target_arg, *, timezone_name=ZONE, emit=None):
     owner = user["Uri"]
     root = link(user, "Node")
     if emit is not None:
-        emit(tr("Vyhledávám zdrojovou galerii a ověřuji její umístění a soukromí."))
+        emit(tr("Vyhledávám zdrojovou galerii a ověřuji její umístění a vlastníka."))
     if matches(source_arg, ID):
         source = api.album("/api/v2/album/" + source_arg)
         source_node = api.node(link(source, "Node"))
@@ -262,8 +295,13 @@ def make_plan(api, source_arg, target_arg, *, timezone_name=ZONE, emit=None):
     target = api.node("/api/v2/node/" + target_arg) if matches(target_arg, ID) else resolve_node(api, target_arg, user)
     validate_node(target, "Folder", owner)
     validate_ancestry(api, target, root)
+    level = effective_privacy(target) if target_privacy == "inherit" else target_privacy.title()
+    if level not in PRIVACY_LEVELS:
+        raise AppError(tr("SmugMug nevrátil účinnou viditelnost cílové složky."))
+    privacy = {"mode": target_privacy, "level": level}
+    validate_target_root(target, privacy)
 
-    plan = {"zone": timezone_name, "account": owner, "source": source["Uri"],
+    plan = {"zone": timezone_name, "target_privacy": privacy, "account": owner, "source": source["Uri"],
             "source_path": source_node["UrlPath"], "target": target["Uri"], "target_path": target["UrlPath"],
             "years": {}, "months": {}, "skipped": []}
     gallery_url = browser_url(source.get("WebUri")) or browser_url(source_node.get("WebUri"))
@@ -291,14 +329,24 @@ def make_plan(api, source_arg, target_arg, *, timezone_name=ZONE, emit=None):
     for month, group in plan["months"].items():
         year = month[:4]
         if year not in year_children:
-            folder = existing_node(api, years[year], "Folder", year, owner) if year in years else None
+            folder = None
+            if year in years:
+                folder = existing_node(api, years[year], "Folder", year, owner,
+                                       None if target_privacy == "inherit" else privacy)
+                if target_privacy == "inherit":
+                    folder_level = effective_privacy(folder)
+                    if folder_level not in PRIVACY_LEVELS:
+                        raise AppError(tr("SmugMug nevrátil účinnou viditelnost cílové složky."))
+                    if folder_level != level:
+                        privacy.setdefault("years", {})[year] = folder_level
             plan["years"][year] = folder["Uri"] if folder else None
             year_children[year] = child_map(api, folder["Uri"]) if folder else {}
         child = year_children[year].get(month)
         if child:
-            node = existing_node(api, child, "Album", month, owner)
+            policy = year_privacy(privacy, year)
+            node = existing_node(api, child, "Album", month, owner, policy)
             group["node"] = node["Uri"]
-            group["album"] = target_album(api, node, owner)["Uri"]
+            group["album"] = target_album(api, node, owner, policy)["Uri"]
             if group["album"] == source["Uri"]:
                 raise AppError(tr("Zdrojová galerie je zároveň cílem v plánu."))
     return {"version": 1, "created_at": datetime.now(UTC).isoformat(timespec="seconds"), **plan}
@@ -309,6 +357,16 @@ def validate_plan(plan):
             or not node_uri(plan["target"]) or not matches(plan["account"], rf"/api/v2/user/{ID}")):
         raise AppError(tr("Neplatná nebo nepodporovaná hlavička plánu."))
     ZoneInfo(plan["zone"])
+    privacy = plan_privacy(plan)
+    if (not isinstance(privacy, dict) or privacy.get("mode") not in TARGET_PRIVACY_MODES
+            or privacy.get("level") not in PRIVACY_LEVELS
+            or (privacy["mode"] != "inherit" and privacy["mode"].title() != privacy["level"])):
+        raise AppError(tr("Neplatná cílová viditelnost v plánu."))
+    privacy_years = privacy.get("years", {})
+    if (not isinstance(privacy_years, dict) or (privacy_years and privacy["mode"] != "inherit")
+            or any(not plan["years"].get(year) or level not in PRIVACY_LEVELS
+                   for year, level in privacy_years.items())):
+        raise AppError(tr("Neplatná cílová viditelnost v plánu."))
     if set(plan["years"]) != {month[:4] for month in plan["months"]}:
         raise AppError(tr("Neplatný seznam roků v plánu."))
     for year, uri in plan["years"].items():
@@ -343,6 +401,8 @@ def media_count(count):
 
 
 def show_plan(plan, remaining=None, emit=print):
+    privacy = plan_privacy(plan)
+    emit(tr("Cílová viditelnost {level} · režim {mode}").format(level=privacy["level"], mode=privacy["mode"]))
     counts = {month: len(group["photos"]) for month, group in sorted(plan["months"].items())}
     years = Counter()
     pending = Counter()
@@ -354,6 +414,8 @@ def show_plan(plan, remaining=None, emit=print):
         count=sum(counts.values()), skipped=len(plan["skipped"])))
     for year, count in sorted(years.items()):
         suffix = "" if remaining is None else tr(" · zbývá {remaining}").format(remaining=pending[year])
+        if year in privacy.get("years", {}):
+            suffix += tr(" · viditelnost {level}").format(level=privacy["years"][year])
         emit(f"{year}  {media_count(count)}{suffix}")
         for month, amount in counts.items():
             if month[:4] == year:
