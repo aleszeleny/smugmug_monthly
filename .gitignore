@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+credentials.toml
+credentials.toml.*
+*-plan.json
+*.state.json
+*.lock

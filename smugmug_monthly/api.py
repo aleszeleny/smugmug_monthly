@@ -1,0 +1,171 @@
+import getpass
+import re
+import time
+import warnings
+import webbrowser
+from urllib.parse import urlsplit
+
+import requests
+
+from .storage import AppError
+from .output import emit, timestamped
+
+ORIGIN = "https://api.smugmug.com"
+OAUTH = ORIGIN + "/services/oauth/1.0a/"
+RETRYABLE = {408, 429, 500, 502, 503, 504}
+ID = r"[A-Za-z0-9]+"
+IMAGE_ID = rf"{ID}(?:-[0-9]+)?"
+
+
+class ApiError(AppError):
+    def __init__(self, method, status=None):
+        self.status = status
+        detail = f"HTTP {status}" if status is not None else "bez ověřitelné odpovědi"
+        super().__init__(f"SmugMug {method} selhal ({detail}).")
+
+
+def oauth_session(values, **kwargs):
+    try:
+        from requests_oauthlib import OAuth1Session
+    except ImportError:
+        raise AppError("Chybí requests-oauthlib. Nainstalujte CLI podle README.") from None
+    return OAuth1Session(values["api_key"], client_secret=values["api_secret"], **kwargs)
+
+
+def authorize(values):
+    oauth = oauth_session(values, callback_uri="oob")
+    try:
+        # The library's token helpers use redirects by default unless disabled.
+        oauth.fetch_request_token(OAUTH + "getRequestToken", timeout=30, allow_redirects=False)
+        url = oauth.authorization_url(OAUTH + "authorize", Access="Full", Permissions="Modify")
+        emit("Přihlaste se na stránce SmugMug a schvalte přístup Full / Modify.")
+        if not webbrowser.open(url):
+            with open("/dev/tty", "w", encoding="utf-8") as terminal:
+                terminal.write("Otevřete v prohlížeči tento jednorázový autorizační odkaz.\n" + url + "\n")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            verifier = getpass.getpass(timestamped("Šestimístný kód OAuth od SmugMugu: ")).strip()
+        if not re.fullmatch(r"[0-9]{6}", verifier):
+            raise AppError("Ověřovací kód OAuth musí mít šest číslic.")
+        token = oauth.fetch_access_token(OAUTH + "getAccessToken", verifier=verifier, timeout=30,
+                                         allow_redirects=False)
+        return {**values, "access_token": token["oauth_token"],
+                "access_token_secret": token["oauth_token_secret"]}
+    except getpass.GetPassWarning:
+        raise AppError("Pro autorizaci je potřeba terminál se skrytým vstupem.") from None
+    except (OSError, requests.RequestException, ValueError, KeyError):
+        raise AppError("Autorizace OAuth selhala. Spusťte authorize znovu.") from None
+    finally:
+        oauth.close()
+
+
+def api_uri(value):
+    if not isinstance(value, str) or not value.isascii() or any(ord(char) < 33 for char in value):
+        raise AppError("Neplatný odkaz v odpovědi SmugMug.")
+    parsed = urlsplit(value)
+    if (parsed.netloc or parsed.scheme) and (parsed.scheme != "https" or parsed.netloc != "api.smugmug.com"):
+        raise AppError("SmugMug vrátil odkaz mimo api.smugmug.com.")
+    if parsed.fragment or not re.match(r"^/api/v2(?:[!/]|$)", parsed.path):
+        raise AppError("Neplatný odkaz API v2.")
+    return parsed.path + ("?" + parsed.query if parsed.query else "")
+
+
+def link(item, name):
+    return api_uri(item["Uris"][name]["Uri"])
+
+
+class Api:
+    def __init__(self, session):
+        self.session = session
+        self.not_before = 0.0
+
+    @classmethod
+    def from_credentials(cls, values):
+        return cls(oauth_session(values, resource_owner_key=values["access_token"],
+                                 resource_owner_secret=values["access_token_secret"]))
+
+    def request(self, method, uri, *, params=None, payload=None):
+        uri = api_uri(uri)
+        attempts = 4 if method in {"GET", "OPTIONS"} else 1
+        for attempt in range(attempts):
+            time.sleep(max(0, self.not_before - time.monotonic()))
+            response = None
+            try:
+                request_body = {} if payload is None else {"data": payload}
+                response = self.session.request(method, ORIGIN + uri, params=params,
+                                                headers={"Accept": "application/json"},
+                                                timeout=30, allow_redirects=False, **request_body)
+            except requests.RequestException:
+                pass
+            self.not_before = time.monotonic() + 0.5
+            status = response.status_code if response is not None else None
+            if response is not None:
+                try:
+                    if response.headers.get("X-RateLimit-Remaining") == "0":
+                        reset = int(response.headers["X-RateLimit-Reset"]) - time.time()
+                        self.not_before = max(self.not_before, time.monotonic() + reset)
+                    if status in RETRYABLE and "Retry-After" in response.headers:
+                        delay = int(response.headers["Retry-After"])
+                        self.not_before = max(self.not_before, time.monotonic() + delay)
+                except (KeyError, ValueError):
+                    pass
+            if status is not None and 200 <= status < 300:
+                try:
+                    result = response.json()
+                    if not isinstance(result, dict) or result.get("Code", status) not in range(200, 300):
+                        raise ValueError
+                    return status, result
+                except ValueError:
+                    if status in {202, 204}:
+                        return status, {}
+                    raise ApiError(method) from None
+            if attempt + 1 == attempts or (status is not None and status not in RETRYABLE):
+                raise ApiError(method, status)
+            self.not_before = max(self.not_before, time.monotonic() + 2 ** attempt)
+        raise AssertionError("unreachable")
+
+    def get(self, uri, *, params=None):
+        _, result = self.request("GET", uri, params=params)
+        return result["Response"]
+
+    def pages(self, uri, locator, *, before_page=None):
+        current = api_uri(uri)
+        path = urlsplit(current).path
+        visited = set()
+        while current:
+            if current in visited or urlsplit(current).path != path:
+                raise AppError("SmugMug vrátil neplatný odkaz na další stránku.")
+            visited.add(current)
+            if before_page is not None:
+                before_page(len(visited))
+            result = self.get(current, params={"count": 100} if len(visited) == 1 else None)
+            pages = result.get("Pages", {})
+            items = result.get(locator, [])
+            if not isinstance(items, list) or (not items and pages.get("NextPage")):
+                raise AppError("SmugMug vrátil neplatnou stránku.")
+            yield from items
+            next_page = pages.get("NextPage")
+            current = api_uri(next_page) if next_page else None
+
+    def album(self, uri):
+        return self.get(uri)["Album"]
+
+    def node(self, uri):
+        return self.get(uri)["Node"]
+
+    def move_options(self, album_uri):
+        _, result = self.request("OPTIONS", album_uri + "!moveimages")
+        options = result.get("Options", {})
+        parameters = options.get("Parameters", {}).get("POST", [])
+        if ("POST" not in options.get("Methods", []) or not any(
+                isinstance(field, dict) and field.get("Name") == "MoveUris" for field in parameters)):
+            raise AppError("OPTIONS nepotvrdil POST s parametrem MoveUris. Přesun byl zastaven.")
+
+    def create(self, parent, kind, name):
+        _, result = self.request("POST", parent + "!children",
+                                 payload={"Type": kind, "Name": name, "UrlName": name, "Privacy": "Private"})
+        return result["Response"]["Node"]
+
+    def move(self, target, source_uris):
+        return self.request("POST", target + "!moveimages",
+                            payload={"MoveUris": ",".join(source_uris)})
