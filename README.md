@@ -39,8 +39,8 @@ api_secret = "YOUR_API_SECRET"
 # access_token_secret = "YOUR_ACCESS_TOKEN_SECRET"
 
 # Source gallery and existing target folder
-source = "https://www.smugmug.com/app/organize/Android-Auto-Upload"
-target = "https://your-account.smugmug.com/Android-Ales"
+source = "https://www.smugmug.com/Android-Auto-Upload"
+target = "https://your-account.smugmug.com/Android-monthly"
 target_privacy = "private"
 
 # Relative plan paths are resolved from the configuration directory.
@@ -97,8 +97,8 @@ Use `--source` and `--target` to override either configuration value for one run
 
 ```bash
 smugmug-monthly plan \
-  --source 'https://www.smugmug.com/app/organize/Android-Auto-Upload' \
-  --target 'https://your-account.smugmug.com/Android-Ales' \
+  --source 'https://www.smugmug.com/Android-Auto-Upload' \
+  --target 'https://your-account.smugmug.com/Android-monthly' \
   --output android-plan.json
 ```
 
